@@ -9,6 +9,8 @@
   let app;
   let observer;
   let refreshTimer;
+  let startTimer;
+  let started = false;
 
   function readStoredWidth() {
     try {
@@ -130,7 +132,17 @@
   }
 
   function start() {
-    if (!document.body || !window.MarkdownOutline) return;
+    if (started) return;
+    if (!document.body || !window.MarkdownOutline) {
+      if (!startTimer) {
+        startTimer = window.setTimeout(() => {
+          startTimer = undefined;
+          start();
+        }, 50);
+      }
+      return;
+    }
+    started = true;
     mount();
     refresh();
     window.addEventListener('scroll', updateActive, { passive: true });

@@ -22,7 +22,7 @@
 
 .markdown-outline-preview {
   position: fixed;
-  top: 64px;
+  top: 8px;
   right: 18px;
   z-index: 2147483000;
   width: var(--outline-preview-width, 300px);
@@ -81,7 +81,7 @@
   width: 100%;
   background: var(--outline-background);
   /* Keep the source view close to VS Code's native Outline density. */
-  font-size: 13px;
+  font-size: 11px;
 }
 
 .markdown-outline-panel {
@@ -104,7 +104,33 @@
 .markdown-outline-source .markdown-outline-title,
 .markdown-outline-source .markdown-outline-row,
 .markdown-outline-source .markdown-outline-text-button {
-  font-size: 13px;
+  font-size: 11px;
+}
+
+.markdown-outline-source .markdown-outline-header {
+  min-height: 36px;
+  padding: 5px 7px 5px 11px;
+}
+
+.markdown-outline-source .markdown-outline-icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.markdown-outline-source .markdown-outline-body {
+  padding: 5px 4px 8px;
+}
+
+.markdown-outline-source .markdown-outline-row {
+  min-height: 26px;
+  padding: 2px 6px 2px calc(5px + var(--outline-depth) * 14px);
+}
+
+.markdown-outline-source .markdown-outline-branch-button,
+.markdown-outline-source .markdown-outline-branch-spacer {
+  flex-basis: 18px;
+  width: 18px;
+  height: 21px;
 }
 
 .markdown-outline-header {
@@ -284,7 +310,7 @@
 
 @media (max-width: 700px) {
   .markdown-outline-preview {
-    top: 48px;
+    top: 8px;
     right: 10px;
   }
 }
