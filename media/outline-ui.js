@@ -104,6 +104,7 @@
     );
 
     const activeAnimations = new WeakMap();
+    let pendingRowPress = null;
 
     const state = {
       headings: [],
@@ -373,6 +374,9 @@
     }
 
     function toggleBranch(key) {
+      if (pendingRowPress) {
+        pendingRowPress.handled = true;
+      }
       if (state.collapsed.has(key)) {
         state.collapsed.delete(key);
       } else {
@@ -383,6 +387,9 @@
     }
 
     function navigateTo(nodeKey) {
+      if (pendingRowPress) {
+        pendingRowPress.handled = true;
+      }
       const node = state.nodeByKey.get(nodeKey);
       if (node && typeof options.onNavigate === 'function') {
         options.onNavigate(node.heading);
@@ -568,6 +575,52 @@
     headerToggleAll?.addEventListener('click', toggleAll);
     pinButton?.addEventListener('click', togglePin);
     togglePanelButtons.forEach((button) => button.addEventListener('click', togglePanel));
+
+    // Recover fast clicks where a 1-6px pointer micro-slip crosses a row boundary between pointerdown and pointerup
+    // (which otherwise causes browser `click` synthesis to target `.markdown-outline-body` and swallow the click).
+    body.addEventListener('pointerdown', (event) => {
+      if (event.button !== undefined && event.button !== 0) {
+        pendingRowPress = null;
+        return;
+      }
+      const target = event.target instanceof Element ? event.target : null;
+      if (!target || target.closest('[data-action="toggle-all"]')) {
+        pendingRowPress = null;
+        return;
+      }
+      const row = target.closest('.markdown-outline-row');
+      if (!row || !row.dataset.key) {
+        pendingRowPress = null;
+        return;
+      }
+      pendingRowPress = {
+        key: row.dataset.key,
+        isBranch: Boolean(target.closest('.markdown-outline-branch-button')),
+        startX: event.clientX,
+        startY: event.clientY,
+        startScrollTop: body.scrollTop,
+        time: Date.now(),
+        handled: false
+      };
+    });
+
+    body.addEventListener('click', (event) => {
+      const press = pendingRowPress;
+      pendingRowPress = null;
+      if (!press || press.handled) {
+        return;
+      }
+      if (Date.now() - press.time > 450 || Math.abs(body.scrollTop - press.startScrollTop) > 2) {
+        return;
+      }
+      if (Math.hypot(event.clientX - press.startX, event.clientY - press.startY) <= 7) {
+        if (press.isBranch) {
+          toggleBranch(press.key);
+        } else {
+          navigateTo(press.key);
+        }
+      }
+    });
 
     // Tree keyboard navigation (ArrowUp/Down/Left/Right, Home, End)
     body.addEventListener('keydown', (event) => {

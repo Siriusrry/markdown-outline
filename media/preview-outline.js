@@ -12,8 +12,13 @@
   const MAX_WIDTH = 560;
   const MIN_HEIGHT = 140;
   const MAX_HEIGHT = 960;
-  const ACTIVE_OFFSET_PX = 120;
+  const ACTIVE_OFFSET_PX = 36;
+  const STICKY_SCROLL_TOLERANCE_PX = 6;
+  const EXTERNAL_SYNC_COOLDOWN_MS = 360;
   const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
+
+  const rawWindowScrollTo = window.scrollTo.bind(window);
+  const rawWindowScroll = window.scroll.bind(window);
 
   const ownScriptUrl = (() => {
     if (document.currentScript && document.currentScript.src) {
@@ -38,9 +43,13 @@
   let mountedOnce = false;
 
   let manualActiveId;
-  let manualScrollIdleTimer;
-  let manualScrollMaxTimer;
   let stickyClickedId;
+  let stickyClickedScrollY = -1;
+  let scrollAnimRafId;
+  let scrollAnimFallbackTimer;
+  let isProgrammaticScroll = false;
+  let allowScrollEventThrough = false;
+  let suppressExternalSyncUntil = 0;
 
   let lastPointerX = -1;
   let lastPointerY = -1;
@@ -298,52 +307,155 @@
       .filter(Boolean);
   }
 
-  function clearManualScrollLock(clearSticky = false) {
+  function installProgrammaticScrollGuard() {
+    // Block VS Code built-in `index.js` `updateView` -> `window.scroll(x, o)` echo from snapping back
+    // an in-flight or just-landed Outline chapter jump.
+    window.scroll = function patchedScroll(...args) {
+      if (isProgrammaticScroll || Date.now() < suppressExternalSyncUntil) {
+        return;
+      }
+      rawWindowScroll(...args);
+    };
+
+    window.scrollTo = function patchedScrollTo(...args) {
+      if (isProgrammaticScroll || Date.now() < suppressExternalSyncUntil) {
+        return;
+      }
+      rawWindowScrollTo(...args);
+    };
+  }
+
+  function cancelProgrammaticScroll(clearSticky = false) {
+    if (scrollAnimRafId) {
+      window.cancelAnimationFrame(scrollAnimRafId);
+      scrollAnimRafId = undefined;
+    }
+    if (scrollAnimFallbackTimer) {
+      window.clearTimeout(scrollAnimFallbackTimer);
+      scrollAnimFallbackTimer = undefined;
+    }
+    isProgrammaticScroll = false;
+    allowScrollEventThrough = false;
     manualActiveId = undefined;
     if (clearSticky) {
+      suppressExternalSyncUntil = 0;
       stickyClickedId = undefined;
-    }
-    if (manualScrollIdleTimer) {
-      window.clearTimeout(manualScrollIdleTimer);
-      manualScrollIdleTimer = undefined;
-    }
-    if (manualScrollMaxTimer) {
-      window.clearTimeout(manualScrollMaxTimer);
-      manualScrollMaxTimer = undefined;
+      stickyClickedScrollY = -1;
     }
   }
 
-  function bumpManualScrollIdleTimer() {
-    if (!manualActiveId) {
-      return;
+  function getMaxScrollY() {
+    const docEl = document.documentElement;
+    const bodyEl = document.body;
+    const scrollHeight = Math.max(docEl?.scrollHeight || 0, bodyEl?.scrollHeight || 0);
+    return Math.max(0, scrollHeight - window.innerHeight);
+  }
+
+  function getHeadingTargetScrollY(element) {
+    const rawTarget = element.getBoundingClientRect().top + window.scrollY;
+    return Math.max(0, Math.min(getMaxScrollY(), rawTarget));
+  }
+
+  function notifyFinalScrollPosition() {
+    allowScrollEventThrough = true;
+    try {
+      window.dispatchEvent(new Event('scroll'));
+    } finally {
+      allowScrollEventThrough = false;
     }
-    if (manualScrollIdleTimer) {
-      window.clearTimeout(manualScrollIdleTimer);
-    }
-    manualScrollIdleTimer = window.setTimeout(() => {
-      manualScrollIdleTimer = undefined;
-      clearManualScrollLock(false);
-      scheduleUpdateActive();
-    }, 140);
   }
 
   function scrollToHeadingItem(heading) {
     if (!heading || !heading.element) {
       return;
     }
-    clearManualScrollLock(true);
+
+    cancelProgrammaticScroll(false);
     manualActiveId = heading.id;
     stickyClickedId = heading.id;
+    stickyClickedScrollY = window.scrollY;
     app?.setActive(heading.id);
 
-    heading.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    const startY = window.scrollY;
+    const initialTargetY = getHeadingTargetScrollY(heading.element);
+    const initialDistance = Math.abs(initialTargetY - startY);
 
-    bumpManualScrollIdleTimer();
-    manualScrollMaxTimer = window.setTimeout(() => {
-      manualScrollMaxTimer = undefined;
-      clearManualScrollLock(false);
+    const prefersReducedMotion =
+      typeof window.matchMedia === 'function'
+      && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+    if (prefersReducedMotion || initialDistance <= 1) {
+      suppressExternalSyncUntil = Date.now() + EXTERNAL_SYNC_COOLDOWN_MS;
+      allowScrollEventThrough = true;
+      rawWindowScrollTo(window.scrollX, initialTargetY);
+      allowScrollEventThrough = false;
+      stickyClickedScrollY = window.scrollY;
+      manualActiveId = undefined;
+      if (initialDistance <= 1) {
+        notifyFinalScrollPosition();
+      }
       scheduleUpdateActive();
-    }, 1600);
+      return;
+    }
+
+    isProgrammaticScroll = true;
+    suppressExternalSyncUntil = Date.now() + 1200;
+    const durationMs = Math.min(260, Math.max(150, Math.round(130 + Math.sqrt(initialDistance) * 2.2)));
+    const startTime = performance.now();
+
+    const finishAnimation = () => {
+      if (!isProgrammaticScroll) {
+        return;
+      }
+      if (scrollAnimRafId) {
+        window.cancelAnimationFrame(scrollAnimRafId);
+        scrollAnimRafId = undefined;
+      }
+      if (scrollAnimFallbackTimer) {
+        window.clearTimeout(scrollAnimFallbackTimer);
+        scrollAnimFallbackTimer = undefined;
+      }
+      isProgrammaticScroll = false;
+      suppressExternalSyncUntil = Date.now() + EXTERNAL_SYNC_COOLDOWN_MS;
+      if (heading.element.isConnected) {
+        const liveTargetY = getHeadingTargetScrollY(heading.element);
+        const prevY = window.scrollY;
+        allowScrollEventThrough = true;
+        rawWindowScrollTo(window.scrollX, liveTargetY);
+        allowScrollEventThrough = false;
+        stickyClickedScrollY = window.scrollY;
+        if (Math.abs(window.scrollY - prevY) < 0.5) {
+          notifyFinalScrollPosition();
+        }
+      }
+      manualActiveId = undefined;
+      scheduleUpdateActive();
+    };
+
+    const step = (now) => {
+      if (!isProgrammaticScroll || !heading.element.isConnected) {
+        finishAnimation();
+        return;
+      }
+
+      const elapsed = Math.max(0, now - startTime);
+      const t = Math.min(1, elapsed / durationMs);
+      if (t >= 1) {
+        finishAnimation();
+        return;
+      }
+
+      const eased = 1 - Math.pow(1 - t, 3);
+      const liveTargetY = getHeadingTargetScrollY(heading.element);
+      const nextY = startY + (liveTargetY - startY) * eased;
+
+      rawWindowScrollTo(window.scrollX, nextY);
+      stickyClickedScrollY = window.scrollY;
+      scrollAnimRafId = window.requestAnimationFrame(step);
+    };
+
+    scrollAnimRafId = window.requestAnimationFrame(step);
+    scrollAnimFallbackTimer = window.setTimeout(finishAnimation, durationMs + 80);
   }
 
   function computeActiveId() {
@@ -356,13 +468,15 @@
 
     if (stickyClickedId) {
       const sticky = cachedHeadings.find((item) => item.id === stickyClickedId);
-      if (sticky && sticky.element.isConnected) {
-        const rect = sticky.element.getBoundingClientRect();
-        if (rect.top >= -32 && rect.top <= window.innerHeight * 0.85) {
-          return sticky.id;
-        }
+      if (
+        sticky
+        && sticky.element.isConnected
+        && Math.abs(window.scrollY - stickyClickedScrollY) <= STICKY_SCROLL_TOLERANCE_PX
+      ) {
+        return sticky.id;
       }
       stickyClickedId = undefined;
+      stickyClickedScrollY = -1;
     }
 
     let active = cachedHeadings[0];
@@ -400,9 +514,6 @@
   }
 
   function scheduleUpdateActive() {
-    if (manualActiveId) {
-      bumpManualScrollIdleTimer();
-    }
     if (scrollRafId) {
       return;
     }
@@ -412,14 +523,28 @@
     });
   }
 
+  function handleWindowScrollCapture(event) {
+    if (isProgrammaticScroll && !allowScrollEventThrough) {
+      // Suppress VS Code built-in `index.js` from posting intermediate `revealLine` messages mid-flight,
+      // eliminating the 200ms Extension Host `updateView` snap-back loop.
+      event.stopImmediatePropagation();
+      return;
+    }
+    scheduleUpdateActive();
+  }
+
   function trackPointerPosition(event) {
     lastPointerX = event.clientX;
     lastPointerY = event.clientY;
   }
 
   function handleGlobalWheel(event) {
+    const hasScrollDelta = event.deltaY !== 0 || event.deltaX !== 0;
+
     if (!app || app.isHidden() || !root || !root.isConnected) {
-      clearManualScrollLock(true);
+      if (hasScrollDelta) {
+        cancelProgrammaticScroll(true);
+      }
       return;
     }
     const panel = app.getPanelElement();
@@ -444,7 +569,10 @@
     const targetInsidePanel = event.target instanceof Node && panel.contains(event.target);
 
     if (!pointerInsidePanel && !targetInsidePanel) {
-      clearManualScrollLock(true);
+      // Ignore macOS trackpad zero-delta finger-rest phase events so clicked parent headings stay sticky.
+      if (hasScrollDelta) {
+        cancelProgrammaticScroll(true);
+      }
       return;
     }
 
@@ -463,10 +591,11 @@
   }
 
   function handleOutsidePointerDown(event) {
-    if (!app || app.isHidden() || app.isPinned() || !root) {
+    if (root && event.target instanceof Node && root.contains(event.target)) {
       return;
     }
-    if (event.target instanceof Node && root.contains(event.target)) {
+    cancelProgrammaticScroll(false);
+    if (!app || app.isHidden() || app.isPinned() || !root) {
       return;
     }
     app.setHidden(true);
@@ -477,8 +606,15 @@
       app.setHidden(true);
       return;
     }
-    if (event.key === 'PageDown' || event.key === 'PageUp' || event.key === 'Home' || event.key === 'End') {
-      clearManualScrollLock(true);
+    if (
+      event.key === 'PageDown'
+      || event.key === 'PageUp'
+      || event.key === 'Home'
+      || event.key === 'End'
+      || ((event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === ' ')
+        && !(root && event.target instanceof Node && root.contains(event.target)))
+    ) {
+      cancelProgrammaticScroll(true);
     }
   }
 
@@ -749,20 +885,16 @@
     }
 
     started = true;
+    installProgrammaticScrollGuard();
 
     window.addEventListener('pointermove', trackPointerPosition, { capture: true, passive: true });
     window.addEventListener('mousemove', trackPointerPosition, { capture: true, passive: true });
     window.addEventListener('wheel', handleGlobalWheel, { capture: true, passive: false });
+    window.addEventListener('touchstart', () => cancelProgrammaticScroll(false), { capture: true, passive: true });
     document.addEventListener('pointerdown', handleOutsidePointerDown, { capture: true });
     document.addEventListener('keydown', handleDocumentKeyDown);
 
-    window.addEventListener('scroll', scheduleUpdateActive, { passive: true });
-    window.addEventListener('scrollend', () => {
-      if (manualActiveId) {
-        clearManualScrollLock(false);
-        scheduleUpdateActive();
-      }
-    }, { passive: true });
+    window.addEventListener('scroll', handleWindowScrollCapture, { capture: true, passive: true });
     window.addEventListener('resize', scheduleUpdateActive, { passive: true });
     window.addEventListener('vscode.markdown.updateContent', scheduleRefresh);
 
