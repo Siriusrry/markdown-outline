@@ -1,11 +1,15 @@
 import * as vscode from 'vscode';
 import * as crypto from 'node:crypto';
+import * as fs from 'node:fs/promises';
 import { MarkdownHeading, parseMarkdownHeadings } from './headingParser';
 
 interface NavigateMessage {
   type: 'navigate';
   line: number;
   column?: number;
+  level?: number;
+  text?: string;
+  occurrence?: number;
 }
 
 interface ReadyMessage {
@@ -16,6 +20,17 @@ type SourceViewMessage = NavigateMessage | ReadyMessage;
 
 const MARKDOWN_EXT_PATTERN = /\.(?:md|markdown|mdown|mkdn|mkd|mdwn|mdx)$/i;
 const PREVIEW_PREFIX_PATTERN = /^(?:\[(?:Preview|预览|預覽)\]\s*|(?:Preview|预览|預覽)\s+)/i;
+
+const FOCUS_GROUP_COMMANDS: Partial<Record<vscode.ViewColumn, string>> = {
+  [vscode.ViewColumn.One]: 'workbench.action.focusFirstEditorGroup',
+  [vscode.ViewColumn.Two]: 'workbench.action.focusSecondEditorGroup',
+  [vscode.ViewColumn.Three]: 'workbench.action.focusThirdEditorGroup',
+  [vscode.ViewColumn.Four]: 'workbench.action.focusFourthEditorGroup',
+  [vscode.ViewColumn.Five]: 'workbench.action.focusFifthEditorGroup',
+  [vscode.ViewColumn.Six]: 'workbench.action.focusSixthEditorGroup',
+  [vscode.ViewColumn.Seven]: 'workbench.action.focusSeventhEditorGroup',
+  [vscode.ViewColumn.Eight]: 'workbench.action.focusEighthEditorGroup'
+};
 
 function getBaseName(fsPathOrUriPath: string): string {
   return fsPathOrUriPath.split(/[\\/]/).pop() ?? '';
@@ -40,10 +55,14 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
   private lastPostedEmptyMessage: string | undefined;
   private refreshTimer: NodeJS.Timeout | undefined;
   private refreshSeq = 0;
+  private navSignalSeq = 0;
+  private readonly navSignalUri: vscode.Uri;
   private readonly previewFileCache = new Map<string, vscode.Uri>();
   private readonly disposables: vscode.Disposable[] = [];
 
-  public constructor(private readonly extensionUri: vscode.Uri) {}
+  public constructor(private readonly extensionUri: vscode.Uri) {
+    this.navSignalUri = vscode.Uri.joinPath(this.extensionUri, 'media', 'nav-signal.css');
+  }
 
   public resolveWebviewView(webviewView: vscode.WebviewView): void {
     this.view = webviewView;
@@ -71,7 +90,7 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
         return;
       }
       if (message.type === 'navigate' && typeof message.line === 'number' && Number.isFinite(message.line)) {
-        await this.navigateToLine(message.line, message.column);
+        await this.navigateToHeading(message);
       }
     });
 
@@ -102,6 +121,9 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     }
     while (this.disposables.length) {
       this.disposables.pop()?.dispose();
+    }
+    if (this.navSignalUri.scheme === 'file') {
+      void fs.writeFile(this.navSignalUri.fsPath, ':root { --markdown-outline-nav: ""; }\n', 'utf8').catch(() => {});
     }
   }
 
@@ -163,7 +185,9 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     }
 
     const matchingEditor = this.findEditorForUri(document.uri);
-    this.updateActiveHeading(matchingEditor?.selection.active.line);
+    if (matchingEditor) {
+      this.updateActiveHeading(matchingEditor.selection.active.line);
+    }
   }
 
   public handleEditorSelection(editor: vscode.TextEditor): void {
@@ -218,45 +242,83 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     return MARKDOWN_EXT_PATTERN.test(uri.path);
   }
 
-  private extractTabCandidate(tab: vscode.Tab | undefined): { uri?: vscode.Uri; previewFileName?: string } {
+  private extractTabCandidate(tab: vscode.Tab | undefined): {
+    uri?: vscode.Uri;
+    previewFileName?: string;
+    isPreview: boolean;
+  } {
     if (!tab) {
-      return {};
+      return { isPreview: false };
     }
     const input = tab.input;
-    if (
-      input instanceof vscode.TabInputText
-      || input instanceof vscode.TabInputCustom
-      || input instanceof vscode.TabInputNotebook
-    ) {
-      return { uri: input.uri };
+    if (input instanceof vscode.TabInputCustom) {
+      const isMdPreviewEditor = /markdown\.preview/i.test(input.viewType);
+      return { uri: input.uri, isPreview: isMdPreviewEditor };
+    }
+    if (input instanceof vscode.TabInputText || input instanceof vscode.TabInputNotebook) {
+      return { uri: input.uri, isPreview: false };
     }
     if (input instanceof vscode.TabInputTextDiff || input instanceof vscode.TabInputNotebookDiff) {
-      return { uri: input.modified };
+      return { uri: input.modified, isPreview: false };
     }
     if (input instanceof vscode.TabInputWebview || (typeof input === 'object' && input !== null && 'viewType' in input)) {
       const viewType = String((input as { viewType?: unknown }).viewType ?? '');
       if (/markdown\.preview/i.test(viewType)) {
+        const maybeUri = (input as { uri?: vscode.Uri }).uri;
+        if (maybeUri instanceof vscode.Uri) {
+          return { uri: maybeUri, isPreview: true };
+        }
         const cleaned = tab.label.trim().replace(PREVIEW_PREFIX_PATTERN, '').trim();
         if (cleaned) {
-          return { previewFileName: cleaned };
+          return { previewFileName: cleaned, isPreview: true };
         }
       }
     }
-    // Structural fallback in case future VS Code versions attach `uri` to preview inputs.
     const maybeUri = (input as { uri?: vscode.Uri } | undefined)?.uri;
     if (maybeUri instanceof vscode.Uri) {
-      return { uri: maybeUri };
+      return { uri: maybeUri, isPreview: false };
     }
-    return {};
+    return { isPreview: false };
+  }
+
+  private isTabPreviewForUri(tab: vscode.Tab | undefined, targetUri: vscode.Uri): boolean {
+    const candidate = this.extractTabCandidate(tab);
+    if (!candidate.isPreview) {
+      return false;
+    }
+    if (candidate.uri) {
+      return candidate.uri.toString() === targetUri.toString();
+    }
+    if (candidate.previewFileName) {
+      const base = getBaseName(targetUri.path);
+      const stem = base.replace(MARKDOWN_EXT_PATTERN, '');
+      return candidate.previewFileName === base || candidate.previewFileName === stem;
+    }
+    return false;
+  }
+
+  private findActivePreviewGroupForUri(targetUri: vscode.Uri): vscode.TabGroup | undefined {
+    const activeGroup = vscode.window.tabGroups.activeTabGroup;
+    if (this.isTabPreviewForUri(activeGroup.activeTab, targetUri)) {
+      return activeGroup;
+    }
+    // If no source TextEditor for targetUri is currently focused, check split groups for an active preview tab.
+    const activeEditorMatches = vscode.window.activeTextEditor?.document.uri.toString() === targetUri.toString();
+    if (!activeEditorMatches) {
+      for (const group of vscode.window.tabGroups.all) {
+        if (this.isTabPreviewForUri(group.activeTab, targetUri)) {
+          return group;
+        }
+      }
+    }
+    return undefined;
   }
 
   private async resolvePreviewFileName(fileName: string): Promise<vscode.Uri | undefined> {
-    // 1. If the currently tracked URI already has this exact file name, keep it (disambiguates same-named files).
     if (this.currentUri && getBaseName(this.currentUri.path) === fileName && this.isMarkdownUri(this.currentUri)) {
       return this.currentUri;
     }
 
-    // 2. Check open tabs across all tab groups (active group first) for an exact basename match.
     const orderedGroups = [
       vscode.window.tabGroups.activeTabGroup,
       ...vscode.window.tabGroups.all.filter((group) => group !== vscode.window.tabGroups.activeTabGroup)
@@ -271,7 +333,6 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
       }
     }
 
-    // 3. Check open Markdown TextDocuments in memory for an exact basename match.
     const exactDocs = vscode.workspace.textDocuments.filter(
       (doc) => isMarkdownLanguage(doc.languageId) && getBaseName(doc.uri.path) === fileName
     );
@@ -280,7 +341,6 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
       return exactDocs[0].uri;
     }
 
-    // 4. Check cached workspace file lookup.
     const cached = this.previewFileCache.get(fileName);
     if (cached) {
       const doc = await this.getDocument(cached);
@@ -290,7 +350,6 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
       this.previewFileCache.delete(fileName);
     }
 
-    // 5. Locate the file in the workspace when only a Markdown Preview tab is open.
     const pattern = MARKDOWN_EXT_PATTERN.test(fileName)
       ? `**/${escapeGlobSegment(fileName)}`
       : `**/${escapeGlobSegment(fileName)}.{md,markdown,mdx}`;
@@ -302,7 +361,7 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
         return found[0];
       }
     } catch {
-      // Ignore workspace search errors in untitled/single-file windows.
+      // Ignore search failures in untitled/single-file windows.
     }
 
     return exactDocs[0]?.uri;
@@ -337,19 +396,16 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
   }
 
   private async resolveTargetUri(): Promise<vscode.Uri | undefined> {
-    // 1. Active tab in the focused editor group (handles both Markdown source and Markdown Preview tabs).
     const activeTabUri = await this.resolveTabToMarkdownUri(vscode.window.tabGroups.activeTabGroup.activeTab);
     if (activeTabUri) {
       return activeTabUri;
     }
 
-    // 2. Active text editor if it is Markdown (covers untitled files without `.md` extension).
     const activeEditor = vscode.window.activeTextEditor;
     if (activeEditor && isMarkdownLanguage(activeEditor.document.languageId)) {
       return activeEditor.document.uri;
     }
 
-    // 3. Visible Markdown tabs in other split editor groups.
     for (const group of vscode.window.tabGroups.all) {
       if (group === vscode.window.tabGroups.activeTabGroup) {
         continue;
@@ -360,7 +416,6 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
       }
     }
 
-    // 4. Visible Markdown text editors.
     const visibleMarkdown = vscode.window.visibleTextEditors.find((editor) =>
       isMarkdownLanguage(editor.document.languageId)
     );
@@ -368,12 +423,10 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
       return visibleMarkdown.document.uri;
     }
 
-    // 5. Keep last active Markdown URI sticky if it is still open in any background tab.
     if (this.currentUri && await this.isUriStillOpenInTabs(this.currentUri)) {
       return this.currentUri;
     }
 
-    // 6. Any remaining open Markdown tab across the window.
     for (const group of vscode.window.tabGroups.all) {
       for (const tab of group.tabs) {
         const tabUri = await this.resolveTabToMarkdownUri(tab);
@@ -404,16 +457,79 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     }
   }
 
-  private async navigateToLine(line: number, column = 0): Promise<void> {
+  private async writePreviewNavigationSignal(
+    document: vscode.TextDocument,
+    safeLine: number,
+    message: NavigateMessage
+  ): Promise<boolean> {
+    if (this.navSignalUri.scheme !== 'file') {
+      return false;
+    }
+    this.navSignalSeq += 1;
+    const payload = JSON.stringify({
+      seq: this.navSignalSeq,
+      uri: document.uri.toString(),
+      fileName: getBaseName(document.uri.path),
+      line: safeLine,
+      level: message.level,
+      text: message.text,
+      occurrence: message.occurrence ?? 1,
+      ts: Date.now()
+    });
+    const css = `:root { --markdown-outline-nav: ${JSON.stringify(payload)}; }\n`;
+    try {
+      await fs.writeFile(this.navSignalUri.fsPath, css, 'utf8');
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  private async focusPreviewGroup(group: vscode.TabGroup): Promise<void> {
+    const command = FOCUS_GROUP_COMMANDS[group.viewColumn] ?? 'workbench.action.focusActiveEditorGroup';
+    try {
+      await vscode.commands.executeCommand(command);
+    } catch {
+      try {
+        await vscode.commands.executeCommand('workbench.action.focusActiveEditorGroup');
+      } catch {
+        // Ignore focus errors if editor group command is unavailable.
+      }
+    }
+  }
+
+  private async navigateToHeading(message: NavigateMessage): Promise<void> {
     const document = await this.getDocument(this.currentUri);
     if (!document) {
       return;
     }
-    const safeLine = Math.max(0, Math.min(Math.trunc(line), Math.max(0, document.lineCount - 1)));
+
+    const safeLine = Math.max(0, Math.min(Math.trunc(message.line), Math.max(0, document.lineCount - 1)));
     const maxCol = document.lineAt(safeLine).text.length;
-    const safeCol = Math.max(0, Math.min(Math.trunc(column), maxCol));
+    const safeCol = Math.max(0, Math.min(Math.trunc(message.column ?? 0), maxCol));
     const position = new vscode.Position(safeLine, safeCol);
 
+    // If the user is currently viewing this Markdown file in Preview mode, scroll the active preview
+    // in-place instead of replacing/switching the preview tab into Source Code mode.
+    const previewGroup = this.findActivePreviewGroupForUri(document.uri);
+    if (previewGroup) {
+      this.updateActiveHeading(safeLine);
+      await this.writePreviewNavigationSignal(document, safeLine, message);
+
+      // If a split source editor is ALREADY visible alongside the preview, sync its viewport without stealing focus.
+      const visibleSplitEditor = vscode.window.visibleTextEditors.find(
+        (editor) => editor.document.uri.toString() === document.uri.toString()
+      );
+      if (visibleSplitEditor) {
+        visibleSplitEditor.selection = new vscode.Selection(position, position);
+        visibleSplitEditor.revealRange(new vscode.Range(position, position), vscode.TextEditorRevealType.AtTop);
+      }
+
+      await this.focusPreviewGroup(previewGroup);
+      return;
+    }
+
+    // Source Code mode: jump cursor to the heading line in the text editor.
     const existingEditor = this.findEditorForUri(document.uri);
     const editor = await vscode.window.showTextDocument(document, {
       viewColumn: existingEditor?.viewColumn,

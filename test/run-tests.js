@@ -22,12 +22,12 @@ const { ICONS, buildTree } = require('../media/outline-ui.js');
 
   const headings = parseMarkdownHeadings(source);
   assert.deepEqual(
-    headings.map((h) => [h.level, h.text]),
+    headings.map((h) => [h.level, h.text, h.occurrence]),
     [
-      [1, 'Root link'],
-      [2, 'Child code_with_underscore<T>'],
-      [3, 'Grandchild'],
-      [2, 'Setext heading']
+      [1, 'Root link', 1],
+      [2, 'Child code_with_underscore<T>', 1],
+      [3, 'Grandchild', 1],
+      [2, 'Setext heading', 1]
     ]
   );
   assert.equal(headings[0].line, 5);
@@ -109,16 +109,16 @@ const { ICONS, buildTree } = require('../media/outline-ui.js');
   assert.equal(before[0].id, after[1].id);
   assert.equal(before[1].id, after[2].id);
   assert.equal(before[3].id, after[4].id);
+  assert.equal(before[1].occurrence, 1);
+  assert.equal(before[3].occurrence, 2);
   assert.notEqual(before[1].id, before[3].id);
 }
 
-// 6. Outline UI tree builder & Obsidian Lucide icon directions
+// 6. Outline UI tree builder & Obsidian Lucide icon definitions (collapseAll, expandAll, pin, list)
 {
-  // Collapse All = Lucide chevrons-down-up (inward: top v `m7 4 5 5 5-5`, bottom ^ `m7 20 5-5 5 5`)
   assert.ok(ICONS.collapseAll.includes('m7 20 5-5 5 5') && ICONS.collapseAll.includes('m7 4 5 5 5-5'));
-  // Expand All = Lucide chevrons-up-down (outward: top ^ `m7 9 5-5 5 5`, bottom v `m7 15 5 5 5-5`)
   assert.ok(ICONS.expandAll.includes('m7 15 5 5 5-5') && ICONS.expandAll.includes('m7 9 5-5 5 5'));
-  // List icon = Lucide list
+  assert.ok(ICONS.pin.includes('M12 17v5'));
   assert.ok(ICONS.list.includes('M8 5h13') && ICONS.list.includes('M3 12h.01'));
 
   const { roots, nodeByKey } = buildTree([

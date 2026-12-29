@@ -8,17 +8,17 @@ A lightweight, Obsidian-inspired VS Code extension providing two synchronized ou
 ## Features
 
 - **Obsidian-style UI & Icons**:
-  - Tree hierarchy with vertical indentation guides, natural multi-line heading wrapping, and per-branch collapse chevrons.
-  - One-click **Collapse All / Expand All** using Obsidian's Lucide `chevrons-down-up` / `chevrons-up-down` icons.
+  - Tree hierarchy with vertical indentation guides, natural multi-line heading wrapping, and clean per-branch collapse chevrons.
+  - **Pin Toggle** in the floating outline (unpinned by default: clicking Markdown content outside the panel automatically collapses it; pinned: stays open).
+  - One-click **Collapse All / Expand All** using Obsidian's Lucide `chevrons-down-up` / `chevrons-up-down` icons (placed inline with the top heading in the sidebar view to avoid duplicate headers).
   - One-click **Hide / Show** in preview mode using the same `list` icon in a fixed upper-right position without layout shift.
+- **Bidirectional Resizing & Scroll Isolation**:
+  - Drag the left edge to adjust width (`200px`–`560px`), the bottom edge to adjust height (`140px`–`960px`), or the bottom-left corner for both (double-click to reset).
+  - Full wheel isolation so scrolling inside the floating outline never leaks or latches onto the underlying Markdown document.
+- **In-Place Preview Navigation & Synchronization**:
+  - Clicking headings in the sidebar `Markdown Outline` scrolls the active Markdown Preview directly in place without switching out of Preview mode into Source Code mode (and jumps to the line when in Source Code mode).
 - **Clean Heading Text**:
-  - Displays rendered heading text without `#` prefixes.
-  - Preserves inline code identifiers (`snake_case`, generics `<T>`), math expressions (KaTeX/MathJax without duplication), comparisons, and Obsidian `[[wikilinks]]`.
-  - Skips YAML front matter, HTML comments, and nested fenced code blocks.
-- **Resizable Floating Panel**:
-  - Drag the left edge of the floating outline (`200px`–`560px`) or double-click the edge to restore the default width.
-- **Seamless Synchronization**:
-  - Source Outline automatically tracks both Markdown editors and Markdown Preview tabs across split editor groups, reuses open editors on navigation, and preserves folded branches across edits.
+  - Displays rendered heading text without `#` prefixes, preserving inline code (`snake_case`, `<T>`), KaTeX/MathJax math without duplication, and Obsidian `[[wikilinks]]`.
 - **Zero Telemetry & Offline**:
   - Runs 100% locally with strict Content Security Policy and no runtime network requests.
 

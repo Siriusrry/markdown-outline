@@ -2,9 +2,13 @@
   "name": "markdown-outline",
   "displayName": "Markdown Outline",
   "description": "A floating Markdown preview outline and a synchronized source outline.",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "publisher": "sirius-lab",
   "license": "MIT",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Siriusrry/markdown-outline.git"
+  },
   "engines": {
     "vscode": "^1.95.0"
   },

@@ -22,7 +22,6 @@
     const collapsedByUri = Object.assign({}, saved.collapsedByUri);
     collapsedByUri[uri] = collapsedKeys;
 
-    // Cap stored URIs to prevent unbounded webview state growth.
     const uris = Object.keys(collapsedByUri);
     if (uris.length > 30) {
       delete collapsedByUri[uris[0]];
@@ -37,7 +36,10 @@
         vscode.postMessage({
           type: 'navigate',
           line: heading.line,
-          column: heading.column
+          column: heading.column,
+          level: heading.level,
+          text: heading.text,
+          occurrence: heading.occurrence
         }),
       onCollapsedChange: (collapsedKeys) => {
         writeSavedCollapsed(currentUri, collapsedKeys);

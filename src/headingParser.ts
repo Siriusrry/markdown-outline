@@ -2,6 +2,7 @@ export interface MarkdownHeading {
   id: string;
   level: number;
   text: string;
+  occurrence: number;
   line: number;
   column: number;
 }
@@ -91,7 +92,6 @@ function findFrontMatterEnd(lines: string[]): number {
     if (/^(?:[A-Za-z0-9_"'-][^:]*:|-\s+)/.test(trimmed) || /^\s+/.test(lines[index])) {
       hasYamlEntry = true;
     } else if (!hasYamlEntry) {
-      // Non-YAML prose right after an opening `---` means it was a thematic break, not front matter.
       return -1;
     }
   }
@@ -123,7 +123,7 @@ export function parseMarkdownHeadings(source: string): MarkdownHeading[] {
   const seenKeys = new Map<string, number>();
 
   const frontMatterEnd = findFrontMatterEnd(lines);
-  let startIndex = frontMatterEnd >= 0 ? frontMatterEnd + 1 : 0;
+  const startIndex = frontMatterEnd >= 0 ? frontMatterEnd + 1 : 0;
 
   let fenced: { marker: string; length: number } | undefined;
   let inHtmlComment = false;
@@ -136,6 +136,7 @@ export function parseMarkdownHeadings(source: string): MarkdownHeading[] {
       id: `h:${baseKey}#${occurrence}`,
       level,
       text,
+      occurrence,
       line,
       column
     });
@@ -144,7 +145,6 @@ export function parseMarkdownHeadings(source: string): MarkdownHeading[] {
   for (let index = startIndex; index < lines.length; index += 1) {
     const rawLine = lines[index];
 
-    // Fenced code blocks (CommonMark §4.5).
     if (fenced) {
       const closeFence = rawLine.match(/^\s{0,3}(`{3,}|~{3,})\s*$/);
       if (closeFence && closeFence[1][0] === fenced.marker && closeFence[1].length >= fenced.length) {
@@ -157,14 +157,12 @@ export function parseMarkdownHeadings(source: string): MarkdownHeading[] {
     if (openFence) {
       const marker = openFence[1][0];
       const info = openFence[2] ?? '';
-      // Backtick code fences cannot contain backticks in their info string (e.g. ```inline``` is not a fence).
       if (marker === '~' || !info.includes('`')) {
         fenced = { marker, length: openFence[1].length };
         continue;
       }
     }
 
-    // Multi-line HTML comments.
     let line = rawLine;
     if (inHtmlComment) {
       const endComment = line.indexOf('-->');
@@ -182,7 +180,6 @@ export function parseMarkdownHeadings(source: string): MarkdownHeading[] {
       inHtmlComment = true;
     }
 
-    // ATX headings (CommonMark §4.2): 1-6 `#` followed by whitespace or end-of-line.
     const atx = line.match(/^\s{0,3}(#{1,6})(?:[ \t]+(.*)|[ \t]*)$/);
     if (atx) {
       const rawContent = (atx[2] ?? '')
@@ -195,7 +192,6 @@ export function parseMarkdownHeadings(source: string): MarkdownHeading[] {
       continue;
     }
 
-    // Setext headings (CommonMark §4.3).
     const nextLine = lines[index + 1];
     const underline = nextLine?.match(/^\s{0,3}(=+|-+)\s*$/);
     if (underline && isSetextCandidate(line)) {

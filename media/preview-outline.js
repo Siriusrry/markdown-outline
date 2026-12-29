@@ -3,11 +3,28 @@
 
   const ROOT_ID = 'markdown-outline-floating-root';
   const WIDTH_STORAGE_KEY = 'markdown-outline.preview-width';
+  const HEIGHT_STORAGE_KEY = 'markdown-outline.preview-height';
   const HIDDEN_STORAGE_KEY = 'markdown-outline.preview-hidden';
+  const PINNED_STORAGE_KEY = 'markdown-outline.preview-pinned';
+
   const DEFAULT_WIDTH = 272;
   const MIN_WIDTH = 200;
   const MAX_WIDTH = 560;
+  const MIN_HEIGHT = 140;
+  const MAX_HEIGHT = 960;
   const ACTIVE_OFFSET_PX = 120;
+
+  // Capture own script URL immediately so we can load `nav-signal.css` from the same allowed CSP origin.
+  const ownScriptUrl = (() => {
+    if (document.currentScript && document.currentScript.src) {
+      return document.currentScript.src;
+    }
+    const found = Array.from(document.scripts).find((script) =>
+      typeof script.src === 'string' && script.src.includes('preview-outline.js')
+    );
+    return found?.src || '';
+  })();
+  const navSignalBaseUrl = ownScriptUrl ? new URL('./nav-signal.css', ownScriptUrl).toString() : '';
 
   let root;
   let app;
@@ -20,26 +37,35 @@
   let cachedHeadings = [];
   let started = false;
 
-  function readStoredWidth() {
+  let lastPointerX = -1;
+  let lastPointerY = -1;
+  let lastHandledNavSeq = 0;
+  let navProbeCounter = 0;
+  let navPollTimer;
+  let navPollStopAt = 0;
+  let navProbing = false;
+
+  function readStoredNumber(key, min, max) {
     try {
-      const value = Number.parseFloat(window.localStorage.getItem(WIDTH_STORAGE_KEY) || '');
-      return Number.isFinite(value) ? Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, value)) : undefined;
+      const value = Number.parseFloat(window.localStorage.getItem(key) || '');
+      return Number.isFinite(value) ? Math.min(max, Math.max(min, value)) : undefined;
     } catch {
       return undefined;
     }
   }
 
-  function readStoredHidden() {
+  function readStoredSessionFlag(key, defaultValue = false) {
     try {
-      return window.sessionStorage.getItem(HIDDEN_STORAGE_KEY) === '1';
+      const raw = window.sessionStorage.getItem(key);
+      return raw === null ? defaultValue : raw === '1';
     } catch {
-      return false;
+      return defaultValue;
     }
   }
 
-  function writeStoredHidden(hidden) {
+  function writeStoredSessionFlag(key, enabled) {
     try {
-      window.sessionStorage.setItem(HIDDEN_STORAGE_KEY, hidden ? '1' : '0');
+      window.sessionStorage.setItem(key, enabled ? '1' : '0');
     } catch {
       // Storage may be restricted in sandboxed preview contexts.
     }
@@ -49,7 +75,8 @@
     if (!root) {
       return;
     }
-    const bounded = Math.min(MAX_WIDTH, Math.max(MIN_WIDTH, width));
+    const maxAllowed = Math.max(MIN_WIDTH, Math.min(MAX_WIDTH, window.innerWidth - 28));
+    const bounded = Math.min(maxAllowed, Math.max(MIN_WIDTH, width));
     root.style.setProperty('--outline-preview-width', `${Math.round(bounded)}px`);
     if (persist) {
       try {
@@ -60,60 +87,172 @@
     }
   }
 
-  function installResizeHandle() {
-    const handle = root?.querySelector('[data-action="resize"]');
-    if (!handle || !root) {
+  function setHeight(height, persist = false) {
+    if (!root) {
       return;
     }
+    const panel = app?.getPanelElement();
+    const topOffset = panel ? Math.max(8, panel.getBoundingClientRect().top) : 8;
+    const maxAllowed = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, window.innerHeight - topOffset - 12));
+    const bounded = Math.min(maxAllowed, Math.max(MIN_HEIGHT, height));
+    root.classList.add('has-custom-height');
+    root.style.setProperty('--outline-preview-height', `${Math.round(bounded)}px`);
+    if (persist) {
+      try {
+        window.localStorage.setItem(HEIGHT_STORAGE_KEY, String(Math.round(bounded)));
+      } catch {
+        // Ignore storage write failure.
+      }
+    }
+  }
 
-    handle.addEventListener('dblclick', (event) => {
-      event.preventDefault();
-      setWidth(DEFAULT_WIDTH, true);
-    });
+  function clearCustomHeight() {
+    if (!root) {
+      return;
+    }
+    root.classList.remove('has-custom-height');
+    root.style.removeProperty('--outline-preview-height');
+    try {
+      window.localStorage.removeItem(HEIGHT_STORAGE_KEY);
+    } catch {
+      // Ignore storage write failure.
+    }
+  }
 
-    handle.addEventListener('pointerdown', (event) => {
+  function bindDragResize(element, resizeClass, onStart, onDrag, onFinish) {
+    if (!element || !root) {
+      return;
+    }
+    element.addEventListener('pointerdown', (event) => {
       if (event.button !== undefined && event.button !== 0) {
         return;
       }
       event.preventDefault();
-      const rightEdge = root.getBoundingClientRect().right;
-      root.classList.add('is-resizing');
+      event.stopPropagation();
+
+      const ctx = onStart(event);
+      root.classList.add('is-resizing', resizeClass);
 
       try {
-        handle.setPointerCapture(event.pointerId);
+        element.setPointerCapture(event.pointerId);
       } catch {
-        // Pointer capture can fail for synthetic events.
+        // Pointer capture may fail on synthetic events.
       }
 
-      const onMove = (moveEvent) => {
-        setWidth(rightEdge - moveEvent.clientX, false);
+      const handleMove = (moveEvent) => {
+        onDrag(moveEvent, ctx);
       };
 
-      const onEnd = () => {
-        root.classList.remove('is-resizing');
-        setWidth(root.getBoundingClientRect().width, true);
-        handle.removeEventListener('pointermove', onMove);
-        handle.removeEventListener('pointerup', onEnd);
-        handle.removeEventListener('pointercancel', onEnd);
+      const handleEnd = () => {
+        root.classList.remove('is-resizing', resizeClass);
+        onFinish(ctx);
+        element.removeEventListener('pointermove', handleMove);
+        element.removeEventListener('pointerup', handleEnd);
+        element.removeEventListener('pointercancel', handleEnd);
       };
 
-      handle.addEventListener('pointermove', onMove);
-      handle.addEventListener('pointerup', onEnd);
-      handle.addEventListener('pointercancel', onEnd);
-    });
-
-    handle.addEventListener('keydown', (event) => {
-      if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
-        return;
-      }
-      event.preventDefault();
-      const delta = event.key === 'ArrowLeft' ? 20 : -20;
-      setWidth(root.getBoundingClientRect().width + delta, true);
+      element.addEventListener('pointermove', handleMove);
+      element.addEventListener('pointerup', handleEnd);
+      element.addEventListener('pointercancel', handleEnd);
     });
   }
 
+  function installResizeHandles() {
+    if (!root) {
+      return;
+    }
+    const leftHandle = root.querySelector('[data-action="resize-width"]');
+    const bottomHandle = root.querySelector('[data-action="resize-height"]');
+    const cornerHandle = root.querySelector('[data-action="resize-corner"]');
+
+    if (leftHandle) {
+      leftHandle.addEventListener('dblclick', (event) => {
+        event.preventDefault();
+        setWidth(DEFAULT_WIDTH, true);
+      });
+      leftHandle.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') {
+          return;
+        }
+        event.preventDefault();
+        const delta = event.key === 'ArrowLeft' ? 20 : -20;
+        setWidth(root.getBoundingClientRect().width + delta, true);
+      });
+      bindDragResize(
+        leftHandle,
+        'is-resizing-width',
+        () => ({ rightEdge: root.getBoundingClientRect().right }),
+        (moveEvent, ctx) => setWidth(ctx.rightEdge - moveEvent.clientX, false),
+        () => setWidth(root.getBoundingClientRect().width, true)
+      );
+    }
+
+    if (bottomHandle) {
+      bottomHandle.addEventListener('dblclick', (event) => {
+        event.preventDefault();
+        clearCustomHeight();
+      });
+      bottomHandle.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') {
+          return;
+        }
+        event.preventDefault();
+        const panel = app?.getPanelElement();
+        if (!panel) {
+          return;
+        }
+        const delta = event.key === 'ArrowDown' ? 24 : -24;
+        setHeight(panel.getBoundingClientRect().height + delta, true);
+      });
+      bindDragResize(
+        bottomHandle,
+        'is-resizing-height',
+        () => {
+          const panel = app?.getPanelElement();
+          return { topEdge: panel ? panel.getBoundingClientRect().top : root.getBoundingClientRect().top };
+        },
+        (moveEvent, ctx) => setHeight(moveEvent.clientY - ctx.topEdge, false),
+        () => {
+          const panel = app?.getPanelElement();
+          if (panel) {
+            setHeight(panel.getBoundingClientRect().height, true);
+          }
+        }
+      );
+    }
+
+    if (cornerHandle) {
+      cornerHandle.addEventListener('dblclick', (event) => {
+        event.preventDefault();
+        setWidth(DEFAULT_WIDTH, true);
+        clearCustomHeight();
+      });
+      bindDragResize(
+        cornerHandle,
+        'is-resizing-corner',
+        () => {
+          const panel = app?.getPanelElement();
+          return {
+            rightEdge: root.getBoundingClientRect().right,
+            topEdge: panel ? panel.getBoundingClientRect().top : root.getBoundingClientRect().top
+          };
+        },
+        (moveEvent, ctx) => {
+          setWidth(ctx.rightEdge - moveEvent.clientX, false);
+          setHeight(moveEvent.clientY - ctx.topEdge, false);
+        },
+        () => {
+          setWidth(root.getBoundingClientRect().width, true);
+          const panel = app?.getPanelElement();
+          if (panel) {
+            setHeight(panel.getBoundingClientRect().height, true);
+          }
+        }
+      );
+    }
+  }
+
   function extractHeadingText(element) {
-    // Avoid duplicated math text from KaTeX/MathJax assistive MathML and strip permalink anchor glyphs.
     if (!element.querySelector('.katex-mathml, .MJX_Assistive_MathML, mjx-assistive-mml, .header-anchor, a.anchor')) {
       return (element.textContent || '').replace(/\s+/g, ' ').trim();
     }
@@ -137,14 +276,35 @@
         const baseKey = `${level}:${text}`;
         const occurrence = (seen.get(baseKey) || 0) + 1;
         seen.set(baseKey, occurrence);
+        const rawLine = element.getAttribute('data-line');
+        const dataLine = rawLine !== null ? Number.parseInt(rawLine, 10) : undefined;
         return {
           id: `p:${baseKey}#${occurrence}`,
           level,
           text,
+          occurrence,
+          line: Number.isFinite(dataLine) ? dataLine : undefined,
           element
         };
       })
       .filter(Boolean);
+  }
+
+  function scrollToHeadingItem(heading) {
+    if (!heading || !heading.element) {
+      return;
+    }
+    manualActiveId = heading.id;
+    app?.setActive(heading.id);
+    if (manualLockTimer) {
+      window.clearTimeout(manualLockTimer);
+    }
+    heading.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    manualLockTimer = window.setTimeout(() => {
+      manualLockTimer = undefined;
+      manualActiveId = undefined;
+      scheduleUpdateActive();
+    }, 450);
   }
 
   function computeActiveId() {
@@ -171,7 +331,6 @@
       }
     }
 
-    // If near the very bottom of the document and the last heading cannot scroll up to ACTIVE_OFFSET_PX:
     const docEl = document.documentElement;
     const atBottom = window.innerHeight + window.scrollY >= docEl.scrollHeight - 12;
     if (atBottom) {
@@ -200,6 +359,205 @@
     });
   }
 
+  // Track cursor coordinates & intercept wheel events in capture phase so macOS/Chromium scroll-latching
+  // NEVER scrolls the underlying Markdown when the cursor moves from outside into the floating outline.
+  function trackPointerPosition(event) {
+    lastPointerX = event.clientX;
+    lastPointerY = event.clientY;
+  }
+
+  function handleGlobalWheel(event) {
+    if (!app || app.isHidden() || !root || !root.isConnected) {
+      return;
+    }
+    const panel = app.getPanelElement();
+    const body = app.getBodyElement();
+    if (!panel || !body) {
+      return;
+    }
+
+    const rect = panel.getBoundingClientRect();
+    if (rect.width <= 0 || rect.height <= 0) {
+      return;
+    }
+
+    const hasEventCoords =
+      Number.isFinite(event.clientX)
+      && Number.isFinite(event.clientY)
+      && (event.clientX !== 0 || event.clientY !== 0);
+    const px = hasEventCoords ? event.clientX : lastPointerX;
+    const py = hasEventCoords ? event.clientY : lastPointerY;
+
+    const pointerInsidePanel = px >= rect.left && px <= rect.right && py >= rect.top && py <= rect.bottom;
+    const targetInsidePanel = event.target instanceof Node && panel.contains(event.target);
+
+    if (!pointerInsidePanel && !targetInsidePanel) {
+      return;
+    }
+
+    // Cancel Chromium's latched outer scroll chain immediately and scroll the outline body directly.
+    event.preventDefault();
+    event.stopPropagation();
+
+    let dy = event.deltaY;
+    if (event.deltaMode === 1) {
+      dy *= 16;
+    } else if (event.deltaMode === 2) {
+      dy *= Math.max(80, body.clientHeight - 24);
+    }
+    if (dy !== 0) {
+      body.scrollTop += dy;
+    }
+  }
+
+  // Auto-collapse floating outline when unpinned and user clicks Markdown content outside the floating panel.
+  function handleOutsidePointerDown(event) {
+    if (!app || app.isHidden() || app.isPinned() || !root) {
+      return;
+    }
+    if (event.target instanceof Node && root.contains(event.target)) {
+      return;
+    }
+    app.setHidden(true);
+  }
+
+  function handleDocumentKeyDown(event) {
+    if (event.key === 'Escape' && app && !app.isHidden() && !app.isPinned()) {
+      app.setHidden(true);
+    }
+  }
+
+  // Read current preview source URI from VS Code's preview metadata so multi-split previews only match their own file.
+  function getPreviewSourceInfo() {
+    const meta = document.getElementById('vscode-markdown-preview-data');
+    const rawSettings = meta?.getAttribute('data-settings');
+    if (rawSettings) {
+      try {
+        const parsed = JSON.parse(rawSettings);
+        if (typeof parsed.source === 'string') {
+          const fileName = decodeURIComponent(parsed.source.split(/[\\/]/).pop() || '');
+          return { uri: parsed.source, fileName };
+        }
+      } catch {
+        // Ignore malformed preview metadata.
+      }
+    }
+    const baseHref = document.querySelector('base')?.getAttribute('href') || '';
+    const fallbackName = decodeURIComponent(baseHref.split(/[\\/]/).pop() || '');
+    return { uri: '', fileName: fallbackName };
+  }
+
+  function applyNavigationSignal(signal) {
+    if (!signal || typeof signal !== 'object') {
+      return;
+    }
+    if (!Number.isFinite(signal.seq) || signal.seq <= lastHandledNavSeq) {
+      return;
+    }
+    // Ignore stale signals from older clicks (> 8 seconds ago).
+    if (Number.isFinite(signal.ts) && Math.abs(Date.now() - signal.ts) > 8000) {
+      lastHandledNavSeq = signal.seq;
+      return;
+    }
+
+    const sourceInfo = getPreviewSourceInfo();
+    if (sourceInfo.uri && signal.uri && sourceInfo.uri !== signal.uri) {
+      return;
+    }
+    if (!sourceInfo.uri && sourceInfo.fileName && signal.fileName && sourceInfo.fileName !== signal.fileName) {
+      return;
+    }
+
+    lastHandledNavSeq = signal.seq;
+    if (!cachedHeadings.length) {
+      cachedHeadings = collectHeadings();
+    }
+
+    let target =
+      cachedHeadings.find(
+        (h) =>
+          h.level === signal.level
+          && h.text === signal.text
+          && h.occurrence === (signal.occurrence || 1)
+      )
+      || (Number.isFinite(signal.line)
+        ? cachedHeadings.find((h) => h.line === signal.line)
+        : undefined)
+      || cachedHeadings.find((h) => h.text === signal.text);
+
+    if (!target && Number.isFinite(signal.line) && cachedHeadings.length) {
+      // Closest heading by data-line.
+      let bestDist = Infinity;
+      for (const h of cachedHeadings) {
+        if (Number.isFinite(h.line)) {
+          const dist = Math.abs(h.line - signal.line);
+          if (dist < bestDist) {
+            bestDist = dist;
+            target = h;
+          }
+        }
+      }
+    }
+
+    if (target) {
+      scrollToHeadingItem(target);
+    }
+  }
+
+  function probeNavigationSignal() {
+    if (!navSignalBaseUrl || navProbing || document.visibilityState === 'hidden') {
+      return;
+    }
+    navProbing = true;
+    const link = document.createElement('link');
+    link.rel = 'stylesheet';
+    navProbeCounter += 1;
+    link.href = `${navSignalBaseUrl}?t=${Date.now()}-${navProbeCounter}`;
+
+    const cleanup = () => {
+      navProbing = false;
+      link.remove();
+    };
+
+    link.addEventListener('load', () => {
+      try {
+        const raw = window.getComputedStyle(document.documentElement).getPropertyValue('--markdown-outline-nav').trim();
+        if (raw && raw !== '""' && raw !== "''") {
+          const unquoted = JSON.parse(raw);
+          const signal = typeof unquoted === 'string' ? JSON.parse(unquoted) : unquoted;
+          applyNavigationSignal(signal);
+        }
+      } catch {
+        // Ignore parse errors for empty/default signal values.
+      } finally {
+        cleanup();
+      }
+    }, { once: true });
+
+    link.addEventListener('error', cleanup, { once: true });
+    (document.head || document.documentElement).appendChild(link);
+  }
+
+  function startShortNavWatchWindow() {
+    if (!navSignalBaseUrl) {
+      return;
+    }
+    navPollStopAt = Date.now() + 10000;
+    window.setTimeout(probeNavigationSignal, 35);
+    window.setTimeout(probeNavigationSignal, 130);
+    if (navPollTimer) {
+      return;
+    }
+    navPollTimer = window.setInterval(() => {
+      if (Date.now() > navPollStopAt || document.visibilityState === 'hidden') {
+        window.clearInterval(navPollTimer);
+        navPollTimer = undefined;
+        return;
+      }
+      probeNavigationSignal();
+    }, 220);
+  }
+
   function ensureMounted() {
     if (!document.body) {
       return false;
@@ -216,31 +574,26 @@
     root.id = ROOT_ID;
     root.className = 'markdown-outline-host markdown-outline-preview';
 
-    const storedWidth = readStoredWidth();
-    if (storedWidth !== undefined) {
-      setWidth(storedWidth, false);
-    }
-
     document.body.appendChild(root);
     app = window.MarkdownOutline.createOutlineApp(root, {
       mode: 'preview',
-      initialHidden: readStoredHidden(),
-      onHiddenChange: writeStoredHidden,
-      onNavigate: (heading) => {
-        manualActiveId = heading.id;
-        app?.setActive(heading.id);
-        if (manualLockTimer) {
-          window.clearTimeout(manualLockTimer);
-        }
-        heading.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        manualLockTimer = window.setTimeout(() => {
-          manualLockTimer = undefined;
-          manualActiveId = undefined;
-          scheduleUpdateActive();
-        }, 420);
-      }
+      initialHidden: readStoredSessionFlag(HIDDEN_STORAGE_KEY, false),
+      initialPinned: readStoredSessionFlag(PINNED_STORAGE_KEY, false),
+      onHiddenChange: (hidden) => writeStoredSessionFlag(HIDDEN_STORAGE_KEY, hidden),
+      onPinnedChange: (pinned) => writeStoredSessionFlag(PINNED_STORAGE_KEY, pinned),
+      onNavigate: scrollToHeadingItem
     });
-    installResizeHandle();
+
+    const storedWidth = readStoredNumber(WIDTH_STORAGE_KEY, MIN_WIDTH, MAX_WIDTH);
+    if (storedWidth !== undefined) {
+      setWidth(storedWidth, false);
+    }
+    const storedHeight = readStoredNumber(HEIGHT_STORAGE_KEY, MIN_HEIGHT, MAX_HEIGHT);
+    if (storedHeight !== undefined) {
+      setHeight(storedHeight, false);
+    }
+
+    installResizeHandles();
     return true;
   }
 
@@ -280,13 +633,27 @@
     started = true;
     refresh();
 
+    window.addEventListener('pointermove', trackPointerPosition, { capture: true, passive: true });
+    window.addEventListener('mousemove', trackPointerPosition, { capture: true, passive: true });
+    window.addEventListener('wheel', handleGlobalWheel, { capture: true, passive: false });
+    document.addEventListener('pointerdown', handleOutsidePointerDown, { capture: true });
+    document.addEventListener('keydown', handleDocumentKeyDown);
+
     window.addEventListener('scroll', scheduleUpdateActive, { passive: true });
     window.addEventListener('resize', scheduleUpdateActive, { passive: true });
     window.addEventListener('vscode.markdown.updateContent', scheduleRefresh);
 
+    // Event-driven pickup for in-place chapter jumps clicked in the sidebar Markdown Outline view.
+    window.addEventListener('focus', probeNavigationSignal);
+    window.addEventListener('blur', startShortNavWatchWindow);
+
     observer = new MutationObserver((records) => {
       const externalChange = records.some(
-        (record) => !root || (!root.contains(record.target) && record.target !== root)
+        (record) =>
+          !root
+          || (!root.contains(record.target)
+            && record.target !== root
+            && record.target !== document.head)
       );
       if (externalChange || (root && !root.isConnected)) {
         scheduleRefresh();

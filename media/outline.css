@@ -50,64 +50,106 @@
 
 .markdown-outline-preview .markdown-outline-panel {
   width: 100%;
+  max-height: calc(100vh - 20px);
   pointer-events: auto;
 }
 
-/* Draggable left resize edge */
+.markdown-outline-preview.has-custom-height:not(.is-compact-folded) .markdown-outline-panel {
+  height: min(var(--outline-preview-height, 420px), calc(100vh - 20px));
+}
+
+/* Draggable left (width), bottom (height), and bottom-left (corner) resize handles.
+   No translucent background strip — only the short centered indicator line appears on hover/drag. */
 .markdown-outline-resize-handle {
   position: absolute;
   z-index: 2;
-  top: 8px;
-  bottom: 8px;
-  left: -5px;
-  width: 9px;
-  cursor: ew-resize;
+  background: transparent;
   pointer-events: auto;
-  border-radius: 4px;
   touch-action: none;
-  transition: background-color 120ms ease;
+  outline: none;
+}
+
+.markdown-outline-resize-left {
+  top: 10px;
+  bottom: 10px;
+  left: -5px;
+  width: 10px;
+  cursor: ew-resize;
+}
+
+.markdown-outline-resize-bottom {
+  left: 10px;
+  right: 10px;
+  bottom: -5px;
+  height: 10px;
+  cursor: ns-resize;
+}
+
+.markdown-outline-resize-corner {
+  position: absolute;
+  z-index: 3;
+  left: -5px;
+  bottom: -5px;
+  width: 14px;
+  height: 14px;
+  cursor: nesw-resize;
+  pointer-events: auto;
+  touch-action: none;
 }
 
 .markdown-outline-resize-handle::after {
   content: "";
   position: absolute;
-  top: 50%;
-  left: 3.5px;
-  width: 2px;
-  height: 28px;
   border-radius: 2px;
   background: var(--outline-muted);
   opacity: 0;
-  transform: translateY(-50%);
   transition: opacity 120ms ease;
 }
 
-.markdown-outline-resize-handle:hover,
-.markdown-outline-resize-handle:focus-visible {
-  background: color-mix(in srgb, var(--outline-accent) 28%, transparent);
-  outline: none;
+.markdown-outline-resize-left::after {
+  top: 50%;
+  left: 3px;
+  width: 2px;
+  height: 28px;
+  transform: translateY(-50%);
+}
+
+.markdown-outline-resize-bottom::after {
+  left: 50%;
+  bottom: 3px;
+  width: 28px;
+  height: 2px;
+  transform: translateX(-50%);
 }
 
 .markdown-outline-resize-handle:hover::after,
-.markdown-outline-resize-handle:focus-visible::after {
-  opacity: 0.85;
+.markdown-outline-resize-handle:focus-visible::after,
+.markdown-outline-preview.is-resizing-width .markdown-outline-resize-left::after,
+.markdown-outline-preview.is-resizing-height .markdown-outline-resize-bottom::after,
+.markdown-outline-preview.is-resizing-corner .markdown-outline-resize-left::after,
+.markdown-outline-preview.is-resizing-corner .markdown-outline-resize-bottom::after {
+  opacity: 0.88;
 }
 
-/* Panel card */
+/* Panel card — subtle semi-transparent glass (96.6% opacity lowers transparency slightly while preserving floating feel) */
 .markdown-outline-panel {
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  background: color-mix(in srgb, var(--outline-bg) 95%, transparent);
+  overscroll-behavior: contain;
+  background: color-mix(in srgb, var(--outline-bg) 96.6%, transparent);
   border: 1px solid var(--outline-border);
   border-radius: 10px;
-  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.14);
-  backdrop-filter: blur(16px);
-  -webkit-backdrop-filter: blur(16px);
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.3), 0 2px 8px rgba(0, 0, 0, 0.16);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
 }
 
 /* Toolbar header:
-   1px panel border + 3px top/right padding + 28x28 rightmost button => icon center at (+18px, +18px).
-   Collapsed 32x32 pill with 2px top/right margin => icon center ALSO at (+18px, +18px) — zero shift! */
+   1px panel border + 35px header (1px bottom border => 34px inner) + 3px right padding + 28x28 rightmost button
+   => rightmost listIcon center at (+18px, +18px), matching collapsed 32x32 pill with 2px margin (0.00px shift). */
 .markdown-outline-header {
+  flex: 0 0 35px;
   height: 35px;
   min-height: 35px;
   display: flex;
@@ -158,19 +200,32 @@
   transition: background-color 100ms ease, color 100ms ease;
 }
 
+/* Hover background applies ONLY to toolbar icon buttons and collapsed pill — NOT per-row branch arrows */
 .markdown-outline-icon-button:hover:not(:disabled),
-.markdown-outline-pill:hover,
-.markdown-outline-branch-button:hover {
+.markdown-outline-pill:hover {
   color: var(--outline-fg);
   background: var(--outline-hover);
 }
 
+.markdown-outline-icon-button[data-action="toggle-pin"].is-active {
+  color: var(--outline-accent);
+  background: color-mix(in srgb, var(--outline-accent) 14%, transparent);
+}
+
+.markdown-outline-icon-button[data-action="toggle-pin"].is-active:hover {
+  background: color-mix(in srgb, var(--outline-accent) 22%, transparent);
+}
+
 .markdown-outline-icon-button:focus-visible,
 .markdown-outline-pill:focus-visible,
-.markdown-outline-branch-button:focus-visible,
 .markdown-outline-text-button:focus-visible {
   outline: 1px solid var(--outline-accent);
   outline-offset: -1px;
+}
+
+.markdown-outline-branch-button:focus-visible {
+  outline: none;
+  color: var(--outline-fg);
 }
 
 .markdown-outline-icon-button:disabled {
@@ -201,13 +256,33 @@
   stroke-width: 1.95;
 }
 
+.markdown-outline-svg-pin {
+  width: 15.5px !important;
+  height: 15.5px !important;
+  stroke-width: 1.85;
+  transform: rotate(35deg);
+  transition: transform 120ms ease, fill 120ms ease;
+}
+
+.markdown-outline-icon-button[data-action="toggle-pin"].is-active .markdown-outline-svg-pin {
+  transform: rotate(0deg);
+  fill: color-mix(in srgb, currentColor 22%, transparent);
+}
+
 /* Tree scroll container */
 .markdown-outline-body {
+  flex: 1 1 auto;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
+  overscroll-behavior: contain;
   max-height: calc(100vh - 68px);
   padding: 6px 6px 8px;
   scrollbar-width: thin;
+}
+
+.markdown-outline-preview.has-custom-height:not(.is-compact-folded) .markdown-outline-body {
+  max-height: none;
 }
 
 /* Tree nodes & Obsidian-style vertical indentation guide lines */
@@ -249,6 +324,7 @@
   font-weight: 500;
 }
 
+/* Branch arrow button: clean icon only, NO extra inner hover box */
 .markdown-outline-branch-button,
 .markdown-outline-branch-spacer {
   flex: 0 0 16px;
@@ -258,7 +334,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 4px;
+  background: transparent;
   color: var(--outline-faint);
 }
 
@@ -267,7 +343,13 @@
   color: var(--outline-muted);
 }
 
-.markdown-outline-node.is-collapsed > .markdown-outline-row .markdown-outline-branch-button {
+.markdown-outline-branch-button:hover {
+  background: transparent;
+  color: var(--outline-fg) !important;
+}
+
+.markdown-outline-node.is-collapsed > .markdown-outline-row .markdown-outline-branch-button,
+.markdown-outline-node.is-collapsed > .markdown-outline-source-top-row > .markdown-outline-row .markdown-outline-branch-button {
   color: var(--outline-accent);
 }
 
@@ -315,12 +397,12 @@
   margin: 2px 2px 0 0;
   padding: 0;
   color: var(--outline-muted);
-  background: color-mix(in srgb, var(--outline-bg) 95%, transparent);
+  background: color-mix(in srgb, var(--outline-bg) 96.6%, transparent);
   border: 1px solid var(--outline-border);
   border-radius: 8px;
-  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
   transition: background-color 100ms ease, color 100ms ease;
 }
 
@@ -329,17 +411,30 @@
 }
 
 .markdown-outline-panel.is-hidden,
-.markdown-outline-resize-handle.is-hidden {
+.markdown-outline-resize-handle.is-hidden,
+.markdown-outline-resize-corner.is-hidden {
   display: none;
 }
 
-.markdown-outline-preview.is-resizing,
-.markdown-outline-preview.is-resizing * {
+.markdown-outline-preview.is-resizing-width,
+.markdown-outline-preview.is-resizing-width * {
   cursor: ew-resize !important;
   user-select: none !important;
 }
 
-/* Source sidebar WebviewView compact overrides (11px density matching native VS Code sidebar) */
+.markdown-outline-preview.is-resizing-height,
+.markdown-outline-preview.is-resizing-height * {
+  cursor: ns-resize !important;
+  user-select: none !important;
+}
+
+.markdown-outline-preview.is-resizing-corner,
+.markdown-outline-preview.is-resizing-corner * {
+  cursor: nesw-resize !important;
+  user-select: none !important;
+}
+
+/* Source sidebar WebviewView compact overrides (no duplicate Outline header; fold button inline with 1st heading) */
 body:has(> .markdown-outline-source) {
   margin: 0;
   padding: 0;
@@ -363,30 +458,33 @@ body:has(> .markdown-outline-source) {
   -webkit-backdrop-filter: none;
 }
 
-.markdown-outline-source .markdown-outline-header {
-  height: 30px;
-  min-height: 30px;
-  padding: 2px 6px 2px 10px;
-}
-
-.markdown-outline-source .markdown-outline-title {
-  font-size: 11px;
-}
-
-.markdown-outline-source .markdown-outline-icon-button {
-  width: 24px;
-  height: 24px;
-}
-
-.markdown-outline-source .markdown-outline-icon-button .markdown-outline-svg {
-  width: 15.5px;
-  height: 15.5px;
-}
-
 .markdown-outline-source .markdown-outline-body {
-  max-height: calc(100vh - 30px);
-  min-height: calc(100vh - 30px);
+  max-height: 100vh;
+  min-height: 100vh;
   padding: 4px 5px 8px;
+}
+
+.markdown-outline-source-top-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 2px;
+}
+
+.markdown-outline-source-top-row > .markdown-outline-row {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.markdown-outline-inline-fold {
+  flex: 0 0 20px;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+}
+
+.markdown-outline-inline-fold .markdown-outline-svg {
+  width: 14.5px;
+  height: 14.5px;
 }
 
 .markdown-outline-source .markdown-outline-row,
