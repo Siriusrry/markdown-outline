@@ -1,8 +1,8 @@
 (() => {
   'use strict';
 
-  const collapseAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8.5 10 4l6 4.5"/><path d="M4 11.5 10 16l6-4.5"/></svg>';
-  const expandAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.5 10 9l6-4.5"/><path d="M4 15.5 10 11l6 4.5"/></svg>';
+  const collapseAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7 10 3.5 15 7"/><path d="M5 13 10 16.5 15 13"/></svg>';
+  const expandAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 3.5 10 7 15 3.5"/><path d="M5 16.5 10 13 15 16.5"/></svg>';
   const chevronIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5"/></svg>';
   const closeIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 3.5 16.5 16.5M16.5 3.5 3.5 16.5"/></svg>';
   const listIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>';
