@@ -2,7 +2,7 @@
   "name": "markdown-outline",
   "displayName": "Markdown Outline",
   "description": "A floating Markdown preview outline and a synchronized source outline.",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "publisher": "sirius-lab",
   "license": "MIT",
   "engines": {

@@ -1,17 +1,25 @@
-/* Shared styles for the preview floating outline and the source outline view. */
+/* Shared Obsidian-inspired styles for the preview floating outline and the source outline view. */
 .markdown-outline-host {
-  --outline-background: var(--vscode-editor-background, var(--vscode-sideBar-background, #1e1e1e));
-  --outline-foreground: var(--vscode-foreground, #cccccc);
-  --outline-muted: var(--vscode-descriptionForeground, #9d9d9d);
-  --outline-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
-  --outline-hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.16));
-  --outline-active: var(--vscode-list-activeSelectionBackground, rgba(9, 71, 113, 0.75));
-  --outline-active-foreground: var(--vscode-list-activeSelectionForeground, #ffffff);
-  color: var(--outline-foreground);
+  --outline-bg: var(--vscode-sideBar-background, var(--vscode-editor-background, #1e1e1e));
+  --outline-fg: var(--vscode-foreground, #dcddde);
+  --outline-muted: var(--vscode-descriptionForeground, #999999);
+  --outline-faint: color-mix(in srgb, var(--outline-muted) 72%, transparent);
+  --outline-item-fg: color-mix(in srgb, var(--outline-fg) 84%, var(--outline-muted) 16%);
+  --outline-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.28));
+  --outline-divider: color-mix(in srgb, var(--outline-border) 75%, transparent);
+  --outline-hover: var(--vscode-toolbar-hoverBackground, rgba(128, 128, 128, 0.14));
+  --outline-accent: var(--vscode-textLink-foreground, var(--vscode-focusBorder, #7c8aff));
+  --outline-active-bg: color-mix(in srgb, var(--outline-accent) 16%, transparent);
+  --outline-active-fg: var(--outline-fg);
+  --outline-guide: color-mix(in srgb, var(--outline-fg) 12%, transparent);
+  --outline-guide-hover: color-mix(in srgb, var(--outline-fg) 26%, transparent);
+  color: var(--outline-fg);
   font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
-  font-size: var(--vscode-font-size, 13px);
-  line-height: 1.45;
+  font-size: 12.5px;
+  line-height: 1.36;
   box-sizing: border-box;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
 }
 
 .markdown-outline-host *,
@@ -20,18 +28,24 @@
   box-sizing: border-box;
 }
 
+/* Preview upper-right floating container */
 .markdown-outline-preview {
   position: fixed;
   top: 8px;
-  right: 18px;
+  right: 16px;
   z-index: 2147483000;
-  width: var(--outline-preview-width, 300px);
-  min-width: 220px;
-  max-width: min(560px, calc(100vw - 32px));
+  width: var(--outline-preview-width, 272px);
+  min-width: 200px;
+  max-width: min(560px, calc(100vw - 28px));
   pointer-events: none;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
+}
+
+.markdown-outline-preview.is-collapsed {
+  width: auto;
+  min-width: 0;
 }
 
 .markdown-outline-preview .markdown-outline-panel {
@@ -39,26 +53,28 @@
   pointer-events: auto;
 }
 
+/* Draggable left resize edge */
 .markdown-outline-resize-handle {
   position: absolute;
-  z-index: 1;
+  z-index: 2;
   top: 8px;
   bottom: 8px;
   left: -5px;
-  width: 10px;
+  width: 9px;
   cursor: ew-resize;
   pointer-events: auto;
-  border-radius: 5px;
+  border-radius: 4px;
   touch-action: none;
+  transition: background-color 120ms ease;
 }
 
 .markdown-outline-resize-handle::after {
   content: "";
   position: absolute;
   top: 50%;
-  left: 4px;
+  left: 3.5px;
   width: 2px;
-  height: 32px;
+  height: 28px;
   border-radius: 2px;
   background: var(--outline-muted);
   opacity: 0;
@@ -68,98 +84,61 @@
 
 .markdown-outline-resize-handle:hover,
 .markdown-outline-resize-handle:focus-visible {
-  background: var(--outline-active);
+  background: color-mix(in srgb, var(--outline-accent) 28%, transparent);
+  outline: none;
 }
 
 .markdown-outline-resize-handle:hover::after,
 .markdown-outline-resize-handle:focus-visible::after {
-  opacity: 0.9;
+  opacity: 0.85;
 }
 
-.markdown-outline-source {
-  min-height: 100vh;
-  width: 100%;
-  background: var(--outline-background);
-  /* Keep the source view close to VS Code's native Outline density. */
-  font-size: 11px;
-}
-
+/* Panel card */
 .markdown-outline-panel {
   overflow: hidden;
-  background: color-mix(in srgb, var(--outline-background) 96%, transparent);
+  background: color-mix(in srgb, var(--outline-bg) 95%, transparent);
   border: 1px solid var(--outline-border);
-  border-radius: 12px;
-  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.28);
-  backdrop-filter: blur(14px);
+  border-radius: 10px;
+  box-shadow: 0 10px 32px rgba(0, 0, 0, 0.28), 0 2px 8px rgba(0, 0, 0, 0.14);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
 }
 
-.markdown-outline-source .markdown-outline-panel {
-  min-height: 100vh;
-  border: 0;
-  border-radius: 0;
-  box-shadow: none;
-  backdrop-filter: none;
-}
-
-.markdown-outline-source .markdown-outline-title,
-.markdown-outline-source .markdown-outline-row,
-.markdown-outline-source .markdown-outline-text-button {
-  font-size: 11px;
-}
-
-.markdown-outline-source .markdown-outline-header {
-  min-height: 36px;
-  padding: 5px 7px 5px 11px;
-}
-
-.markdown-outline-source .markdown-outline-icon-button {
-  width: 24px;
-  height: 24px;
-}
-
-.markdown-outline-source .markdown-outline-body {
-  padding: 5px 4px 8px;
-}
-
-.markdown-outline-source .markdown-outline-row {
-  min-height: 26px;
-  padding: 2px 6px 2px calc(5px + var(--outline-depth) * 14px);
-}
-
-.markdown-outline-source .markdown-outline-branch-button,
-.markdown-outline-source .markdown-outline-branch-spacer {
-  flex-basis: 18px;
-  width: 18px;
-  height: 21px;
-}
-
+/* Toolbar header:
+   1px panel border + 3px top/right padding + 28x28 rightmost button => icon center at (+18px, +18px).
+   Collapsed 32x32 pill with 2px top/right margin => icon center ALSO at (+18px, +18px) — zero shift! */
 .markdown-outline-header {
-  min-height: 42px;
+  height: 35px;
+  min-height: 35px;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  padding: 7px 8px 7px 14px;
-  border-bottom: 1px solid var(--outline-border);
+  gap: 6px;
+  padding: 3px 3px 3px 12px;
+  border-bottom: 1px solid var(--outline-divider);
   user-select: none;
 }
 
 .markdown-outline-title {
+  font-size: 12px;
   font-weight: 600;
-  letter-spacing: 0.01em;
+  color: var(--outline-muted);
+  letter-spacing: 0.02em;
 }
 
 .markdown-outline-actions {
-  display: flex;
+  display: inline-flex;
   align-items: center;
   gap: 2px;
 }
 
+/* Reset all buttons */
 .markdown-outline-icon-button,
 .markdown-outline-branch-button,
 .markdown-outline-text-button,
 .markdown-outline-pill {
   appearance: none;
+  margin: 0;
   border: 0;
   color: inherit;
   font: inherit;
@@ -170,117 +149,162 @@
 .markdown-outline-icon-button {
   width: 28px;
   height: 28px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  border-radius: 6px;
+  border-radius: 5px;
   color: var(--outline-muted);
+  transition: background-color 100ms ease, color 100ms ease;
 }
 
 .markdown-outline-icon-button:hover:not(:disabled),
 .markdown-outline-pill:hover,
 .markdown-outline-branch-button:hover {
-  color: var(--outline-foreground);
+  color: var(--outline-fg);
   background: var(--outline-hover);
 }
 
+.markdown-outline-icon-button:focus-visible,
+.markdown-outline-pill:focus-visible,
+.markdown-outline-branch-button:focus-visible,
+.markdown-outline-text-button:focus-visible {
+  outline: 1px solid var(--outline-accent);
+  outline-offset: -1px;
+}
+
 .markdown-outline-icon-button:disabled {
-  opacity: 0.35;
+  opacity: 0.32;
   cursor: default;
 }
 
-.markdown-outline-icon-button svg,
-.markdown-outline-branch-button svg,
-.markdown-outline-pill svg {
-  width: 17px;
-  height: 17px;
+/* Obsidian Lucide SVG styling */
+.markdown-outline-svg {
   fill: none;
   stroke: currentColor;
-  stroke-width: 1.7;
   stroke-linecap: round;
   stroke-linejoin: round;
+  flex-shrink: 0;
 }
 
-.markdown-outline-icon-button[data-action="toggle-all"] svg {
-  stroke-width: 2;
+.markdown-outline-icon-button .markdown-outline-svg,
+.markdown-outline-pill .markdown-outline-svg {
+  width: 17px;
+  height: 17px;
 }
 
-.markdown-outline-icon-button[data-action="toggle-panel"] svg,
-.markdown-outline-pill svg {
-  stroke-width: 1.9;
+.markdown-outline-svg-fold {
+  stroke-width: 1.85;
 }
 
+.markdown-outline-svg-list {
+  stroke-width: 1.95;
+}
+
+/* Tree scroll container */
 .markdown-outline-body {
-  overflow: auto;
-  max-height: calc(100vh - 108px);
-  padding: 7px 6px 10px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  max-height: calc(100vh - 68px);
+  padding: 6px 6px 8px;
   scrollbar-width: thin;
 }
 
-.markdown-outline-source .markdown-outline-body {
-  max-height: calc(100vh - 42px);
-  min-height: calc(100vh - 42px);
+/* Tree nodes & Obsidian-style vertical indentation guide lines */
+.markdown-outline-node {
+  position: relative;
+}
+
+.markdown-outline-children {
+  margin-left: 11px;
+  padding-left: 6px;
+  border-left: 1px solid var(--outline-guide);
+  transition: border-color 120ms ease;
+}
+
+.markdown-outline-node:hover > .markdown-outline-children {
+  border-left-color: var(--outline-guide-hover);
 }
 
 .markdown-outline-row {
-  min-height: 30px;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 2px;
-  padding: 3px 7px 3px calc(6px + var(--outline-depth) * 16px);
-  border-radius: 6px;
-  color: var(--outline-foreground);
+  margin-bottom: 1px;
+  padding: 3.5px 7px 3.5px 3px;
+  border-radius: 5px;
+  color: var(--outline-item-fg);
+  cursor: pointer;
+  transition: background-color 90ms ease, color 90ms ease;
 }
 
 .markdown-outline-row:hover {
+  color: var(--outline-fg);
   background: var(--outline-hover);
 }
 
 .markdown-outline-row.is-active {
-  color: var(--outline-active-foreground);
-  background: var(--outline-active);
+  color: var(--outline-active-fg);
+  background: var(--outline-active-bg);
+  font-weight: 500;
 }
 
 .markdown-outline-branch-button,
 .markdown-outline-branch-spacer {
-  flex: 0 0 22px;
-  width: 22px;
-  height: 24px;
+  flex: 0 0 16px;
+  width: 16px;
+  height: 17px;
+  padding: 0;
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  border-radius: 4px;
+  color: var(--outline-faint);
+}
+
+.markdown-outline-row:hover .markdown-outline-branch-button,
+.markdown-outline-row.is-active .markdown-outline-branch-button {
   color: var(--outline-muted);
 }
 
-.markdown-outline-branch-button svg {
-  transition: transform 120ms ease;
+.markdown-outline-node.is-collapsed > .markdown-outline-row .markdown-outline-branch-button {
+  color: var(--outline-accent);
 }
 
-.markdown-outline-branch-button[aria-expanded="false"] svg {
+.markdown-outline-svg-triangle {
+  width: 9.5px;
+  height: 9.5px;
+  stroke-width: 3;
+  transition: transform 110ms ease;
+}
+
+.markdown-outline-branch-button[aria-expanded="true"] .markdown-outline-svg-triangle {
   transform: rotate(0deg);
 }
 
-.markdown-outline-branch-button[aria-expanded="true"] svg {
-  transform: rotate(90deg);
+.markdown-outline-branch-button[aria-expanded="false"] .markdown-outline-svg-triangle {
+  transform: rotate(-90deg);
 }
 
 .markdown-outline-text-button {
   min-width: 0;
   flex: 1;
-  padding: 3px 2px;
-  overflow: hidden;
+  padding: 0;
   color: inherit;
   text-align: left;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  line-height: inherit;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .markdown-outline-empty {
-  padding: 18px 12px;
+  padding: 16px 12px;
   color: var(--outline-muted);
+  font-size: 12px;
   text-align: center;
 }
 
+/* Collapsed compact top-right pill (matches expanded listIcon center pixel-for-pixel) */
 .markdown-outline-pill {
   display: none;
   pointer-events: auto;
@@ -288,23 +312,23 @@
   justify-content: center;
   width: 32px;
   height: 32px;
-  padding: 5px;
-  color: var(--outline-foreground);
-  background: var(--outline-background);
+  margin: 2px 2px 0 0;
+  padding: 0;
+  color: var(--outline-muted);
+  background: color-mix(in srgb, var(--outline-bg) 95%, transparent);
   border: 1px solid var(--outline-border);
   border-radius: 8px;
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+  box-shadow: 0 6px 20px rgba(0, 0, 0, 0.25);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+  transition: background-color 100ms ease, color 100ms ease;
 }
 
 .markdown-outline-pill.is-visible {
   display: inline-flex;
-  margin-left: auto;
 }
 
-.markdown-outline-panel.is-hidden {
-  display: none;
-}
-
+.markdown-outline-panel.is-hidden,
 .markdown-outline-resize-handle.is-hidden {
   display: none;
 }
@@ -313,6 +337,84 @@
 .markdown-outline-preview.is-resizing * {
   cursor: ew-resize !important;
   user-select: none !important;
+}
+
+/* Source sidebar WebviewView compact overrides (11px density matching native VS Code sidebar) */
+body:has(> .markdown-outline-source) {
+  margin: 0;
+  padding: 0;
+}
+
+.markdown-outline-source {
+  min-height: 100vh;
+  width: 100%;
+  background: var(--outline-bg);
+  font-size: 11px;
+  line-height: 1.34;
+}
+
+.markdown-outline-source .markdown-outline-panel {
+  min-height: 100vh;
+  background: var(--outline-bg);
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+.markdown-outline-source .markdown-outline-header {
+  height: 30px;
+  min-height: 30px;
+  padding: 2px 6px 2px 10px;
+}
+
+.markdown-outline-source .markdown-outline-title {
+  font-size: 11px;
+}
+
+.markdown-outline-source .markdown-outline-icon-button {
+  width: 24px;
+  height: 24px;
+}
+
+.markdown-outline-source .markdown-outline-icon-button .markdown-outline-svg {
+  width: 15.5px;
+  height: 15.5px;
+}
+
+.markdown-outline-source .markdown-outline-body {
+  max-height: calc(100vh - 30px);
+  min-height: calc(100vh - 30px);
+  padding: 4px 5px 8px;
+}
+
+.markdown-outline-source .markdown-outline-row,
+.markdown-outline-source .markdown-outline-text-button,
+.markdown-outline-source .markdown-outline-empty {
+  font-size: 11px;
+}
+
+.markdown-outline-source .markdown-outline-row {
+  padding: 2.5px 6px 2.5px 2px;
+  border-radius: 4px;
+}
+
+.markdown-outline-source .markdown-outline-branch-button,
+.markdown-outline-source .markdown-outline-branch-spacer {
+  flex-basis: 14px;
+  width: 14px;
+  height: 15px;
+}
+
+.markdown-outline-source .markdown-outline-svg-triangle {
+  width: 8.5px;
+  height: 8.5px;
+}
+
+.markdown-outline-source .markdown-outline-children {
+  margin-left: 9px;
+  padding-left: 5px;
 }
 
 @media (max-width: 700px) {

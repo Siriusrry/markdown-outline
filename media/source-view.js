@@ -4,20 +4,59 @@
   const vscode = acquireVsCodeApi();
   const root = document.getElementById('markdown-outline-root');
   let app;
+  let currentUri = '';
+
+  function readSavedCollapsed(uri) {
+    const saved = vscode.getState();
+    if (saved && saved.collapsedByUri && Array.isArray(saved.collapsedByUri[uri])) {
+      return saved.collapsedByUri[uri];
+    }
+    return undefined;
+  }
+
+  function writeSavedCollapsed(uri, collapsedKeys) {
+    if (!uri) {
+      return;
+    }
+    const saved = vscode.getState() || {};
+    const collapsedByUri = Object.assign({}, saved.collapsedByUri);
+    collapsedByUri[uri] = collapsedKeys;
+
+    // Cap stored URIs to prevent unbounded webview state growth.
+    const uris = Object.keys(collapsedByUri);
+    if (uris.length > 30) {
+      delete collapsedByUri[uris[0]];
+    }
+    vscode.setState({ collapsedByUri });
+  }
 
   function boot() {
     app = window.MarkdownOutline.createOutlineApp(root, {
       mode: 'source',
-      onNavigate: (heading) => vscode.postMessage({ type: 'navigate', line: heading.line })
+      onNavigate: (heading) =>
+        vscode.postMessage({
+          type: 'navigate',
+          line: heading.line,
+          column: heading.column
+        }),
+      onCollapsedChange: (collapsedKeys) => {
+        writeSavedCollapsed(currentUri, collapsedKeys);
+      }
     });
     vscode.postMessage({ type: 'ready' });
   }
 
   window.addEventListener('message', (event) => {
     const message = event.data || {};
-    if (!app) return;
+    if (!app) {
+      return;
+    }
     if (message.type === 'document') {
-      app.setHeadings(message.headings || []);
+      const nextUri = String(message.uri || '');
+      const uriChanged = nextUri !== currentUri;
+      currentUri = nextUri;
+      const savedCollapsed = uriChanged ? readSavedCollapsed(currentUri) : undefined;
+      app.setHeadings(message.headings || [], savedCollapsed);
       return;
     }
     if (message.type === 'active') {
@@ -25,6 +64,7 @@
       return;
     }
     if (message.type === 'empty') {
+      currentUri = '';
       app.setEmpty(message.message);
     }
   });
