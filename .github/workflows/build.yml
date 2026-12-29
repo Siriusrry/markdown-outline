@@ -32,6 +32,12 @@ jobs:
       - name: Run parser tests
         run: npm test
 
+      - name: Check webview scripts
+        run: |
+          node --check media/outline-ui.js
+          node --check media/source-view.js
+          node --check media/preview-outline.js
+
       - name: Package VSIX
         run: npm run package
 
