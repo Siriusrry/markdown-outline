@@ -205,7 +205,8 @@
   stroke-width: 2;
 }
 
-.markdown-outline-icon-button[data-action="toggle-panel"] svg {
+.markdown-outline-icon-button[data-action="toggle-panel"] svg,
+.markdown-outline-pill svg {
   stroke-width: 1.9;
 }
 
