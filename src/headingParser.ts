@@ -60,7 +60,7 @@ export function parseMarkdownHeadings(source: string): MarkdownHeading[] {
       continue;
     }
 
-    const atx = line.match(/^\s{0,3}(#{1,6})(?:[ \t]+(.*?)\s*|$)/);
+    const atx = line.match(/^\s{0,3}(#{1,6})(?:[ \t]+(.*))?\s*$/);
     if (atx) {
       const raw = (atx[2] ?? '').replace(/[ \t]+#+[ \t]*$/, '');
       const text = stripInlineMarkdown(raw);
