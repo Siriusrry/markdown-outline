@@ -57,7 +57,8 @@
     "compile": "tsc -p ./",
     "check": "tsc --noEmit -p ./",
     "vscode:prepublish": "npm run compile",
-    "package": "vsce package --no-dependencies"
+    "package": "vsce package --no-dependencies",
+    "test": "npm run compile && node test/run-tests.js"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
