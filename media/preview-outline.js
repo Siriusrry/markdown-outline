@@ -13,6 +13,7 @@
   const MIN_HEIGHT = 140;
   const MAX_HEIGHT = 960;
   const ACTIVE_OFFSET_PX = 120;
+  const HEADING_SELECTOR = 'h1, h2, h3, h4, h5, h6';
 
   const ownScriptUrl = (() => {
     if (document.currentScript && document.currentScript.src) {
@@ -30,11 +31,12 @@
   let observer;
   let refreshTimer;
   let startTimer;
+  let contentWaitTimer;
   let scrollRafId;
   let cachedHeadings = [];
   let started = false;
+  let mountedOnce = false;
 
-  // Smooth programmatic scroll lock so active highlight never bounces/flickers through intermediate chapters.
   let manualActiveId;
   let manualScrollIdleTimer;
   let manualScrollMaxTimer;
@@ -95,7 +97,7 @@
       return;
     }
     const panel = app?.getPanelElement();
-    const topOffset = panel ? Math.max(8, panel.getBoundingClientRect().top) : 8;
+    const topOffset = panel && root.isConnected ? Math.max(8, panel.getBoundingClientRect().top) : 8;
     const maxAllowed = Math.max(MIN_HEIGHT, Math.min(MAX_HEIGHT, window.innerHeight - topOffset - 12));
     const bounded = Math.min(maxAllowed, Math.max(MIN_HEIGHT, height));
     root.classList.add('has-custom-height');
@@ -268,7 +270,11 @@
 
   function collectHeadings() {
     const seen = new Map();
-    return Array.from(document.querySelectorAll('h1, h2, h3, h4, h5, h6'))
+    const container = document.querySelector('.markdown-body') || document.body;
+    if (!container) {
+      return [];
+    }
+    return Array.from(container.querySelectorAll(HEADING_SELECTOR))
       .filter((element) => !root || !root.contains(element))
       .map((element) => {
         const level = Number(element.tagName.slice(1));
@@ -333,7 +339,6 @@
 
     heading.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
 
-    // Hold lock until smooth scrolling actually comes to rest (prevents mid-flight active highlight bounce).
     bumpManualScrollIdleTimer();
     manualScrollMaxTimer = window.setTimeout(() => {
       manualScrollMaxTimer = undefined;
@@ -350,7 +355,6 @@
       return manualActiveId;
     }
 
-    // Keep explicitly clicked heading active while it remains visible in viewport until user manually scrolls.
     if (stickyClickedId) {
       const sticky = cachedHeadings.find((item) => item.id === stickyClickedId);
       if (sticky && sticky.element.isConnected) {
@@ -441,12 +445,10 @@
     const targetInsidePanel = event.target instanceof Node && panel.contains(event.target);
 
     if (!pointerInsidePanel && !targetInsidePanel) {
-      // User manually scrolled the outer Markdown preview -> release programmatic click lock immediately.
       clearManualScrollLock(true);
       return;
     }
 
-    // Cancel Chromium's latched outer scroll chain immediately and scroll the outline body directly.
     event.preventDefault();
     event.stopPropagation();
 
@@ -609,62 +611,134 @@
     }, 220);
   }
 
-  function ensureMounted() {
-    if (!document.body) {
-      return false;
-    }
-    if (root && app) {
-      if (!root.isConnected) {
-        document.body.appendChild(root);
-      }
+  // Check if VS Code's `index.js` has injected `<div class="markdown-body">` yet.
+  // Because `previewScripts` use `<script async>`, waiting until `.markdown-body` is present prevents
+  // painting a transient 80px empty box that violently snaps open 100ms later!
+  function isPreviewBodyReady() {
+    if (document.querySelector('.markdown-body')) {
       return true;
     }
-
-    document.getElementById(ROOT_ID)?.remove();
-    root = document.createElement('div');
-    root.id = ROOT_ID;
-    root.className = 'markdown-outline-host markdown-outline-preview';
-
-    document.body.appendChild(root);
-    app = window.MarkdownOutline.createOutlineApp(root, {
-      mode: 'preview',
-      initialHidden: readStoredSessionFlag(HIDDEN_STORAGE_KEY, false),
-      initialPinned: readStoredSessionFlag(PINNED_STORAGE_KEY, false),
-      onHiddenChange: (hidden) => writeStoredSessionFlag(HIDDEN_STORAGE_KEY, hidden),
-      onPinnedChange: (pinned) => writeStoredSessionFlag(PINNED_STORAGE_KEY, pinned),
-      onNavigate: scrollToHeadingItem
-    });
-
-    const storedWidth = readStoredNumber(WIDTH_STORAGE_KEY, MIN_WIDTH, MAX_WIDTH);
-    if (storedWidth !== undefined) {
-      setWidth(storedWidth, false);
+    const meta = document.getElementById('vscode-markdown-preview-data');
+    if (meta && meta.hasAttribute('data-initial-md-content')) {
+      return false;
     }
-    const storedHeight = readStoredNumber(HEIGHT_STORAGE_KEY, MIN_HEIGHT, MAX_HEIGHT);
-    if (storedHeight !== undefined) {
-      setHeight(storedHeight, false);
-    }
-
-    installResizeHandles();
-    return true;
+    return Boolean(document.body);
   }
 
+  // Atomic read-then-write mount: measure headings FIRST, construct & populate full outline tree OFF-DOM,
+  // then append `root` once so the browser renders the complete outline in a single frame with zero layout thrash.
   function refresh() {
-    if (!ensureMounted()) {
+    if (!document.body) {
       return;
     }
+
+    if (contentWaitTimer) {
+      window.clearTimeout(contentWaitTimer);
+      contentWaitTimer = undefined;
+    }
+
+    // 1. Read phase (before any DOM writes)
     cachedHeadings = collectHeadings();
-    app?.setHeadings(cachedHeadings);
-    updateActive();
+    const activeId = computeActiveId();
+
+    // 2. Write phase
+    if (!root || !app) {
+      document.getElementById(ROOT_ID)?.remove();
+      root = document.createElement('div');
+      root.id = ROOT_ID;
+      root.className = 'markdown-outline-host markdown-outline-preview';
+
+      app = window.MarkdownOutline.createOutlineApp(root, {
+        mode: 'preview',
+        deferTransitions: true,
+        initialHidden: readStoredSessionFlag(HIDDEN_STORAGE_KEY, false),
+        initialPinned: readStoredSessionFlag(PINNED_STORAGE_KEY, false),
+        onHiddenChange: (hidden) => writeStoredSessionFlag(HIDDEN_STORAGE_KEY, hidden),
+        onPinnedChange: (pinned) => writeStoredSessionFlag(PINNED_STORAGE_KEY, pinned),
+        onNavigate: scrollToHeadingItem
+      });
+
+      const storedWidth = readStoredNumber(WIDTH_STORAGE_KEY, MIN_WIDTH, MAX_WIDTH);
+      if (storedWidth !== undefined) {
+        setWidth(storedWidth, false);
+      }
+      const storedHeight = readStoredNumber(HEIGHT_STORAGE_KEY, MIN_HEIGHT, MAX_HEIGHT);
+      if (storedHeight !== undefined) {
+        setHeight(storedHeight, false);
+      }
+
+      // Populate full heading tree & active state OFF-DOM before attaching to document.body!
+      app.setHeadings(cachedHeadings);
+      app.setActive(activeId, false);
+      installResizeHandles();
+
+      document.body.appendChild(root);
+      mountedOnce = true;
+      app.armTransitions();
+      return;
+    }
+
+    if (!root.isConnected) {
+      document.body.appendChild(root);
+    }
+    app.setHeadings(cachedHeadings);
+    app.setActive(activeId);
   }
 
   function scheduleRefresh() {
+    if (!mountedOnce) {
+      refresh();
+      return;
+    }
     if (refreshTimer) {
       return;
     }
     refreshTimer = window.setTimeout(() => {
       refreshTimer = undefined;
       refresh();
-    }, 60);
+    }, 50);
+  }
+
+  function nodeTouchesHeading(node) {
+    if (!(node instanceof Element)) {
+      return false;
+    }
+    if (/^H[1-6]$/.test(node.tagName) || node.classList.contains('markdown-body')) {
+      return true;
+    }
+    return Boolean(node.closest(HEADING_SELECTOR) || node.querySelector(HEADING_SELECTOR));
+  }
+
+  function mutationAffectsHeadings(records) {
+    if (!mountedOnce) {
+      return isPreviewBodyReady();
+    }
+    if (root && !root.isConnected) {
+      return true;
+    }
+    for (const record of records) {
+      const target = record.target;
+      if (!target || target === document.head || (root && (target === root || root.contains(target)))) {
+        continue;
+      }
+      if (record.type === 'characterData') {
+        if (target.parentElement?.closest(HEADING_SELECTOR)) {
+          return true;
+        }
+        continue;
+      }
+      for (const added of record.addedNodes) {
+        if (nodeTouchesHeading(added)) {
+          return true;
+        }
+      }
+      for (const removed of record.removedNodes) {
+        if (nodeTouchesHeading(removed)) {
+          return true;
+        }
+      }
+    }
+    return false;
   }
 
   function start() {
@@ -676,13 +750,12 @@
         startTimer = window.setTimeout(() => {
           startTimer = undefined;
           start();
-        }, 40);
+        }, 16);
       }
       return;
     }
 
     started = true;
-    refresh();
 
     window.addEventListener('pointermove', trackPointerPosition, { capture: true, passive: true });
     window.addEventListener('mousemove', trackPointerPosition, { capture: true, passive: true });
@@ -704,18 +777,23 @@
     window.addEventListener('blur', startShortNavWatchWindow);
 
     observer = new MutationObserver((records) => {
-      const externalChange = records.some(
-        (record) =>
-          !root
-          || (!root.contains(record.target)
-            && record.target !== root
-            && record.target !== document.head)
-      );
-      if (externalChange || (root && !root.isConnected)) {
+      if (mutationAffectsHeadings(records)) {
         scheduleRefresh();
       }
     });
-    observer.observe(document.documentElement, { childList: true, subtree: true });
+    observer.observe(document.documentElement, { childList: true, subtree: true, characterData: true });
+
+    if (isPreviewBodyReady()) {
+      refresh();
+    } else {
+      // Fallback safety timer in case an empty/non-standard preview never injects `.markdown-body`.
+      contentWaitTimer = window.setTimeout(() => {
+        contentWaitTimer = undefined;
+        if (!mountedOnce) {
+          refresh();
+        }
+      }, 220);
+    }
   }
 
   if (document.readyState === 'loading') {

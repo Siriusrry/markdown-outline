@@ -17,11 +17,7 @@ export function activate(context: vscode.ExtensionContext): void {
       try {
         await vscode.commands.executeCommand('markdownOutline.sourceView.focus');
       } catch {
-        try {
-          await vscode.commands.executeCommand('workbench.view.extension.markdownOutline');
-        } catch {
-          // View can still be opened manually if neither command is available.
-        }
+        // View can still be opened from Explorer if the focus command is unavailable.
       }
       sourceOutline.scheduleRefresh(true);
     }),

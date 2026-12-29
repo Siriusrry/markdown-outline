@@ -1,12 +1,6 @@
 (() => {
   'use strict';
 
-  // Authentic Lucide icons used by Obsidian:
-  // - Collapse All (shown when expanded): `lucide-chevrons-down-up`
-  // - Expand All   (shown when all collapsed): `lucide-chevrons-up-down`
-  // - Pin          (floating panel pin toggle): `lucide-pin`
-  // - List         (floating panel hide & collapsed pill): `lucide-list`
-  // - Triangle     (per-branch fold chevron): Obsidian `right-triangle`
   const ICONS = {
     collapseAll:
       '<svg class="markdown-outline-svg markdown-outline-svg-fold markdown-outline-fold-icon-collapse" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>',
@@ -21,6 +15,7 @@
   };
 
   const FOLD_DUAL_ICON = `${ICONS.collapseAll}${ICONS.expandAll}`;
+  const ACCORDION_EASING = 'cubic-bezier(0.22, 1, 0.36, 1)';
 
   function makeKey(heading, index, seen) {
     if (heading.id) {
@@ -75,7 +70,7 @@
     const mode = options.mode === 'source' ? 'source' : 'preview';
     const isPreview = mode === 'preview';
 
-    // Suppress transitions during initial mount so initial hidden/collapsed state never flashes.
+    // Suppress transitions during initial construction so initial paint is instant and jump-free.
     root.classList.add('markdown-outline-app', `markdown-outline-${mode}`, 'is-initializing');
     root.innerHTML = `
       <section class="markdown-outline-panel" role="navigation" aria-label="Markdown Outline">
@@ -107,6 +102,8 @@
     const resizeControls = root.querySelectorAll(
       '[data-action="resize-width"], [data-action="resize-height"], [data-action="resize-corner"]'
     );
+
+    const activeAnimations = new WeakMap();
 
     const state = {
       headings: [],
@@ -162,18 +159,132 @@
       }
     }
 
-    // Mutate collapse state on existing DOM nodes in-place (zero DOM destruction -> silky CSS accordion & chevron transitions).
-    function syncCollapseDomState() {
-      for (const key of state.branchKeys) {
-        const entry = state.domByKey.get(key);
-        if (!entry) {
-          continue;
+    // Lightweight on-demand WAAPI height+opacity accordion:
+    // Zero extra wrapper divs and zero nested CSS Grid layout cost on initial load!
+    function setEntryCollapsed(entry, collapsed, animate) {
+      const { wrapper, branchButton, childrenEl } = entry;
+      const wasCollapsed = wrapper.classList.contains('is-collapsed');
+      if (wasCollapsed === collapsed && !activeAnimations.has(childrenEl)) {
+        return;
+      }
+
+      wrapper.classList.toggle('is-collapsed', collapsed);
+      if (branchButton) {
+        branchButton.setAttribute('aria-expanded', String(!collapsed));
+        branchButton.setAttribute('aria-label', collapsed ? '展开子标题' : '折叠子标题');
+      }
+
+      if (!childrenEl) {
+        return;
+      }
+
+      const running = activeAnimations.get(childrenEl);
+      let startHeight = null;
+      if (running) {
+        startHeight = childrenEl.getBoundingClientRect().height;
+        running.cancel();
+        activeAnimations.delete(childrenEl);
+      }
+
+      const canAnimate =
+        animate
+        && !state.hidden
+        && !root.classList.contains('is-initializing')
+        && typeof childrenEl.animate === 'function'
+        && root.isConnected;
+
+      if (!canAnimate) {
+        childrenEl.classList.toggle('is-hidden-children', collapsed);
+        childrenEl.style.overflow = '';
+        return;
+      }
+
+      if (collapsed) {
+        const fromHeight = startHeight !== null ? startHeight : childrenEl.offsetHeight;
+        if (fromHeight <= 0) {
+          childrenEl.classList.add('is-hidden-children');
+          return;
         }
-        const collapsed = state.collapsed.has(key);
-        entry.wrapper.classList.toggle('is-collapsed', collapsed);
-        if (entry.branchButton) {
-          entry.branchButton.setAttribute('aria-expanded', String(!collapsed));
-          entry.branchButton.setAttribute('aria-label', collapsed ? '展开子标题' : '折叠子标题');
+        childrenEl.style.overflow = 'hidden';
+        const anim = childrenEl.animate(
+          [
+            { height: `${fromHeight}px`, opacity: 1 },
+            { height: '0px', opacity: 0 }
+          ],
+          { duration: 175, easing: ACCORDION_EASING }
+        );
+        const finalizeCollapse = () => {
+          if (activeAnimations.get(childrenEl) === anim) {
+            activeAnimations.delete(childrenEl);
+            anim.cancel();
+            childrenEl.classList.add('is-hidden-children');
+            childrenEl.style.overflow = '';
+          }
+        };
+        activeAnimations.set(childrenEl, anim);
+        anim.onfinish = finalizeCollapse;
+        window.setTimeout(finalizeCollapse, 195);
+        anim.oncancel = () => {
+          childrenEl.style.overflow = '';
+        };
+      } else {
+        childrenEl.classList.remove('is-hidden-children');
+        const toHeight = childrenEl.offsetHeight;
+        if (toHeight <= 0) {
+          return;
+        }
+        const fromHeight = startHeight !== null ? startHeight : 0;
+        childrenEl.style.overflow = 'hidden';
+        const anim = childrenEl.animate(
+          [
+            { height: `${fromHeight}px`, opacity: fromHeight > 0 ? 0.6 : 0 },
+            { height: `${toHeight}px`, opacity: 1 }
+          ],
+          { duration: 190, easing: ACCORDION_EASING }
+        );
+        const finalizeExpand = () => {
+          if (activeAnimations.get(childrenEl) === anim) {
+            activeAnimations.delete(childrenEl);
+            anim.cancel();
+            childrenEl.style.overflow = '';
+          }
+        };
+        activeAnimations.set(childrenEl, anim);
+        anim.onfinish = finalizeExpand;
+        window.setTimeout(finalizeExpand, 210);
+        anim.oncancel = () => {
+          childrenEl.style.overflow = '';
+        };
+      }
+    }
+
+    function syncCollapseDomState(animate = true, onlyKey = undefined) {
+      if (onlyKey) {
+        const entry = state.domByKey.get(onlyKey);
+        if (entry) {
+          setEntryCollapsed(entry, state.collapsed.has(onlyKey), animate);
+        }
+      } else {
+        // When folding/expanding all branches at once, only animate currently visible top-level transitions
+        // so deeply nested branches don't schedule redundant simultaneous animations.
+        for (const key of state.branchKeys) {
+          const entry = state.domByKey.get(key);
+          if (!entry) {
+            continue;
+          }
+          const node = state.nodeByKey.get(key);
+          const hasCollapsedAncestor = (() => {
+            let parentKey = node?.parentKey;
+            while (parentKey) {
+              const parentEntry = state.domByKey.get(parentKey);
+              if (state.collapsed.has(parentKey) || parentEntry?.childrenEl?.classList.contains('is-hidden-children')) {
+                return true;
+              }
+              parentKey = state.nodeByKey.get(parentKey)?.parentKey;
+            }
+            return false;
+          })();
+          setEntryCollapsed(entry, state.collapsed.has(key), animate && !hasCollapsedAncestor);
         }
       }
       applyActiveHighlight(false);
@@ -203,7 +314,7 @@
     }
 
     function scrollRowIntoContainer(row, smooth = true) {
-      if (!row || state.hidden || !body.clientHeight) {
+      if (!row || state.hidden || !root.isConnected || !body.clientHeight) {
         return;
       }
       const padding = 10;
@@ -223,7 +334,7 @@
       }
 
       if (targetTop !== null) {
-        if (smooth && typeof body.scrollTo === 'function') {
+        if (smooth && !root.classList.contains('is-initializing') && typeof body.scrollTo === 'function') {
           body.scrollTo({ top: targetTop, behavior: 'smooth' });
         } else {
           body.scrollTop = targetTop;
@@ -262,7 +373,7 @@
         state.collapsed.add(key);
       }
       notifyCollapsedChange();
-      syncCollapseDomState();
+      syncCollapseDomState(true, key);
     }
 
     function navigateTo(nodeKey) {
@@ -278,7 +389,7 @@
       }
       state.collapsed = isAllCollapsed() ? new Set() : new Set(state.branchKeys);
       notifyCollapsedChange();
-      syncCollapseDomState();
+      syncCollapseDomState(true);
     }
 
     function createInlineToggleAllButton() {
@@ -353,29 +464,25 @@
         wrapper.appendChild(row);
       }
 
-      // Always mount child subtrees inside a CSS Grid 1fr<->0fr accordion wrapper so collapse/expand
-      // animates smoothly at 60/120fps without destroying or recreating DOM elements.
+      let childrenEl;
       if (hasChildren) {
-        const childrenWrap = document.createElement('div');
-        childrenWrap.className = 'markdown-outline-children-wrap';
-        const childrenInner = document.createElement('div');
-        childrenInner.className = 'markdown-outline-children-inner';
-        const children = document.createElement('div');
-        children.className = 'markdown-outline-children';
-        for (const child of node.children) {
-          children.appendChild(renderNode(child, false));
+        childrenEl = document.createElement('div');
+        childrenEl.className = 'markdown-outline-children';
+        if (isCollapsed) {
+          childrenEl.classList.add('is-hidden-children');
         }
-        childrenInner.appendChild(children);
-        childrenWrap.appendChild(childrenInner);
-        wrapper.appendChild(childrenWrap);
+        for (const child of node.children) {
+          childrenEl.appendChild(renderNode(child, false));
+        }
+        wrapper.appendChild(childrenEl);
       }
 
-      state.domByKey.set(node.key, { wrapper, row, branchButton });
+      state.domByKey.set(node.key, { wrapper, row, branchButton, childrenEl });
       return wrapper;
     }
 
     function render() {
-      const previousScrollTop = body.scrollTop;
+      const previousScrollTop = root.isConnected ? body.scrollTop : 0;
       state.domByKey.clear();
       body.textContent = '';
 
@@ -392,7 +499,9 @@
         body.appendChild(fragment);
       }
 
-      body.scrollTop = previousScrollTop;
+      if (previousScrollTop > 0) {
+        body.scrollTop = previousScrollTop;
+      }
       applyActiveHighlight(false);
       updateToggleAllButtons();
     }
@@ -458,12 +567,23 @@
     updatePinButton();
     updateToggleAllButtons();
 
-    // Enable CSS transitions on the next animation frame after initial state is painted.
-    const enableTransitions = () => root.classList.remove('is-initializing');
-    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
-      window.requestAnimationFrame(() => window.requestAnimationFrame(enableTransitions));
-    } else {
-      enableTransitions();
+    let transitionsArmed = false;
+    function armTransitions() {
+      if (transitionsArmed) {
+        return;
+      }
+      transitionsArmed = true;
+      const clearInit = () => root.classList.remove('is-initializing');
+      if (typeof window !== 'undefined' && typeof window.setTimeout === 'function') {
+        window.setTimeout(clearInit, 34);
+      } else {
+        clearInit();
+      }
+    }
+
+    // If caller didn't ask for manual transition arming, arm automatically after first paint.
+    if (!options.deferTransitions) {
+      armTransitions();
     }
 
     function setHeadings(headings, collapsedOverride) {
@@ -482,11 +602,9 @@
       state.branchKeys = nextBranchKeys;
       state.collapsed = nextCollapsed;
 
-      // Fast path: if the heading hierarchy/text did not change, keep existing DOM intact (zero flicker!)
-      // and only refresh node references & collapsed state if an override was supplied.
       if (nextSignature === state.renderedSignature && (state.domByKey.size > 0 || !nextHeadings.length)) {
         if (hasOverride) {
-          syncCollapseDomState();
+          syncCollapseDomState(false);
         } else {
           applyActiveHighlight(false);
           updateToggleAllButtons();
@@ -520,6 +638,7 @@
       toggleAll,
       togglePanel,
       togglePin,
+      armTransitions,
       isHidden: () => state.hidden,
       isPinned: () => state.pinned,
       isAllCollapsed,

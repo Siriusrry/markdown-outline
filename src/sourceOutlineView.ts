@@ -47,6 +47,7 @@ function isMarkdownLanguage(languageId: string): boolean {
 export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Disposable {
   private view: vscode.WebviewView | undefined;
   private ready = false;
+  private pendingRefresh = false;
   private currentUri: vscode.Uri | undefined;
   private currentHeadings: MarkdownHeading[] = [];
   private cachedDocKey: string | undefined;
@@ -83,6 +84,7 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
       }
       if (message.type === 'ready') {
         this.ready = true;
+        this.pendingRefresh = false;
         this.lastPostedDocKey = undefined;
         this.lastPostedActiveId = undefined;
         this.lastPostedEmptyMessage = undefined;
@@ -95,7 +97,8 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     });
 
     const visibilitySubscription = webviewView.onDidChangeVisibility(() => {
-      if (webviewView.visible) {
+      if (webviewView.visible && (this.pendingRefresh || !this.lastPostedDocKey)) {
+        this.pendingRefresh = false;
         this.scheduleRefresh();
       }
     });
@@ -111,7 +114,6 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     });
 
     this.disposables.push(messageSubscription, visibilitySubscription, disposeSubscription);
-    void this.refresh();
   }
 
   public dispose(): void {
@@ -131,6 +133,10 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     if (force) {
       this.lastPostedDocKey = undefined;
     }
+    if (!this.view || !this.ready || !this.view.visible) {
+      this.pendingRefresh = true;
+      return;
+    }
     if (this.refreshTimer) {
       clearTimeout(this.refreshTimer);
     }
@@ -141,6 +147,10 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
   }
 
   public async refresh(): Promise<void> {
+    if (!this.view || !this.ready) {
+      this.pendingRefresh = true;
+      return;
+    }
     const seq = ++this.refreshSeq;
     const targetUri = await this.resolveTargetUri();
     if (seq !== this.refreshSeq) {
