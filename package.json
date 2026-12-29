@@ -1,0 +1,68 @@
+{
+  "name": "markdown-outline",
+  "displayName": "Markdown Outline",
+  "description": "A floating Markdown preview outline and a synchronized source outline.",
+  "version": "0.1.0",
+  "publisher": "sirius-lab",
+  "license": "MIT",
+  "engines": {
+    "vscode": "^1.95.0"
+  },
+  "categories": [
+    "Other"
+  ],
+  "activationEvents": [
+    "onLanguage:markdown",
+    "onView:markdownOutline.sourceView"
+  ],
+  "main": "./out/extension.js",
+  "contributes": {
+    "commands": [
+      {
+        "command": "markdownOutline.showSourceView",
+        "title": "Markdown Outline: Open Source Outline"
+      },
+      {
+        "command": "markdownOutline.refresh",
+        "title": "Markdown Outline: Refresh"
+      }
+    ],
+    "viewsContainers": {
+      "auxiliarybar": [
+        {
+          "id": "markdownOutline",
+          "title": "Markdown Outline",
+          "icon": "./media/icon.svg"
+        }
+      ]
+    },
+    "views": {
+      "markdownOutline": [
+        {
+          "type": "webview",
+          "id": "markdownOutline.sourceView",
+          "name": "Markdown Outline"
+        }
+      ]
+    },
+    "markdown.previewStyles": [
+      "./media/outline.css"
+    ],
+    "markdown.previewScripts": [
+      "./media/outline-ui.js",
+      "./media/preview-outline.js"
+    ]
+  },
+  "scripts": {
+    "compile": "tsc -p ./",
+    "check": "tsc --noEmit -p ./",
+    "vscode:prepublish": "npm run compile",
+    "package": "vsce package --no-dependencies"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "@types/vscode": "^1.95.0",
+    "@vscode/vsce": "^3.2.2",
+    "typescript": "^5.7.2"
+  }
+}

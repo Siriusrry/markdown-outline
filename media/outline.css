@@ -1,0 +1,229 @@
+/* Shared styles for the preview floating outline and the source outline view. */
+.markdown-outline-host {
+  --outline-background: var(--vscode-editor-background, var(--vscode-sideBar-background, #1e1e1e));
+  --outline-foreground: var(--vscode-foreground, #cccccc);
+  --outline-muted: var(--vscode-descriptionForeground, #9d9d9d);
+  --outline-border: var(--vscode-widget-border, rgba(128, 128, 128, 0.35));
+  --outline-hover: var(--vscode-list-hoverBackground, rgba(128, 128, 128, 0.16));
+  --outline-active: var(--vscode-list-activeSelectionBackground, rgba(9, 71, 113, 0.75));
+  --outline-active-foreground: var(--vscode-list-activeSelectionForeground, #ffffff);
+  color: var(--outline-foreground);
+  font-family: var(--vscode-font-family, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif);
+  font-size: var(--vscode-font-size, 13px);
+  line-height: 1.45;
+  box-sizing: border-box;
+}
+
+.markdown-outline-host *,
+.markdown-outline-host *::before,
+.markdown-outline-host *::after {
+  box-sizing: border-box;
+}
+
+.markdown-outline-preview {
+  position: fixed;
+  top: 64px;
+  right: 18px;
+  z-index: 2147483000;
+  width: 300px;
+  max-width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.markdown-outline-preview .markdown-outline-panel {
+  pointer-events: auto;
+}
+
+.markdown-outline-source {
+  min-height: 100vh;
+  width: 100%;
+  background: var(--outline-background);
+}
+
+.markdown-outline-panel {
+  overflow: hidden;
+  background: color-mix(in srgb, var(--outline-background) 96%, transparent);
+  border: 1px solid var(--outline-border);
+  border-radius: 12px;
+  box-shadow: 0 12px 38px rgba(0, 0, 0, 0.28);
+  backdrop-filter: blur(14px);
+}
+
+.markdown-outline-source .markdown-outline-panel {
+  min-height: 100vh;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  backdrop-filter: none;
+}
+
+.markdown-outline-header {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 8px 7px 14px;
+  border-bottom: 1px solid var(--outline-border);
+  user-select: none;
+}
+
+.markdown-outline-title {
+  font-weight: 600;
+  letter-spacing: 0.01em;
+}
+
+.markdown-outline-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.markdown-outline-icon-button,
+.markdown-outline-branch-button,
+.markdown-outline-text-button,
+.markdown-outline-pill {
+  appearance: none;
+  border: 0;
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  cursor: pointer;
+}
+
+.markdown-outline-icon-button {
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: var(--outline-muted);
+}
+
+.markdown-outline-icon-button:hover:not(:disabled),
+.markdown-outline-pill:hover,
+.markdown-outline-branch-button:hover {
+  color: var(--outline-foreground);
+  background: var(--outline-hover);
+}
+
+.markdown-outline-icon-button:disabled {
+  opacity: 0.35;
+  cursor: default;
+}
+
+.markdown-outline-icon-button svg,
+.markdown-outline-branch-button svg,
+.markdown-outline-pill svg {
+  width: 17px;
+  height: 17px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.markdown-outline-body {
+  overflow: auto;
+  max-height: calc(100vh - 108px);
+  padding: 7px 6px 10px;
+  scrollbar-width: thin;
+}
+
+.markdown-outline-source .markdown-outline-body {
+  max-height: calc(100vh - 42px);
+  min-height: calc(100vh - 42px);
+}
+
+.markdown-outline-row {
+  min-height: 30px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 7px 3px calc(6px + var(--outline-depth) * 16px);
+  border-radius: 6px;
+  color: var(--outline-foreground);
+}
+
+.markdown-outline-row:hover {
+  background: var(--outline-hover);
+}
+
+.markdown-outline-row.is-active {
+  color: var(--outline-active-foreground);
+  background: var(--outline-active);
+}
+
+.markdown-outline-branch-button,
+.markdown-outline-branch-spacer {
+  flex: 0 0 22px;
+  width: 22px;
+  height: 24px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--outline-muted);
+}
+
+.markdown-outline-branch-button svg {
+  transition: transform 120ms ease;
+}
+
+.markdown-outline-branch-button[aria-expanded="false"] svg {
+  transform: rotate(0deg);
+}
+
+.markdown-outline-branch-button[aria-expanded="true"] svg {
+  transform: rotate(90deg);
+}
+
+.markdown-outline-text-button {
+  min-width: 0;
+  flex: 1;
+  padding: 3px 2px;
+  overflow: hidden;
+  color: inherit;
+  text-align: left;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markdown-outline-empty {
+  padding: 18px 12px;
+  color: var(--outline-muted);
+  text-align: center;
+}
+
+.markdown-outline-pill {
+  display: none;
+  pointer-events: auto;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  color: var(--outline-foreground);
+  background: var(--outline-background);
+  border: 1px solid var(--outline-border);
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
+}
+
+.markdown-outline-pill.is-visible {
+  display: inline-flex;
+}
+
+.markdown-outline-pill span {
+  font-size: 12px;
+}
+
+.markdown-outline-panel.is-hidden {
+  display: none;
+}
+
+@media (max-width: 700px) {
+  .markdown-outline-preview {
+    top: 48px;
+    right: 10px;
+  }
+}
