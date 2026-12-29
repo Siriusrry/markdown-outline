@@ -1,9 +1,10 @@
 (() => {
   'use strict';
 
-  const collapseAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 7.5 10 12.5 15 7.5"/><path d="M5 12.5 10 7.5 15 12.5"/></svg>';
-  const expandAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 10 10 15 5"/><path d="M5 15 10 10 15 15"/></svg>';
+  const collapseAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 10 9 15 5"/><path d="M5 15 10 11 15 15"/></svg>';
+  const expandAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 9 10 5 15 9"/><path d="M5 11 10 15 15 11"/></svg>';
   const chevronIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5"/></svg>';
+  const closeIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 15 15M15 5 5 15"/></svg>';
   const panelIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6 8h8M6 11h6M6 14h4"/></svg>';
 
   function makeKey(heading, index) {
@@ -37,7 +38,7 @@
           <span class="markdown-outline-title">Outline</span>
           <span class="markdown-outline-actions">
             <button class="markdown-outline-icon-button" data-action="toggle-all" type="button" aria-label="全部折叠" title="全部折叠">${collapseAllIcon}</button>
-            <button class="markdown-outline-icon-button" data-action="toggle-panel" type="button" aria-label="隐藏目录" title="隐藏目录">${panelIcon}</button>
+            <button class="markdown-outline-icon-button" data-action="toggle-panel" type="button" aria-label="隐藏目录" title="隐藏目录">${closeIcon}</button>
           </span>
         </header>
         <div class="markdown-outline-body"></div>
