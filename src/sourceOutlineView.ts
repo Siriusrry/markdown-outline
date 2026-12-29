@@ -68,9 +68,7 @@ export class SourceOutlineView implements vscode.WebviewViewProvider {
 
   public async refresh(): Promise<void> {
     const activeEditor = vscode.window.activeTextEditor;
-    if (activeEditor?.document.languageId === 'markdown') {
-      this.currentUri = activeEditor.document.uri;
-    }
+    this.captureCurrentUri(activeEditor);
 
     const document = await this.getCurrentDocument();
     if (!document) {
@@ -115,14 +113,46 @@ export class SourceOutlineView implements vscode.WebviewViewProvider {
     const openDocument = vscode.workspace.textDocuments.find(
       (candidate) => candidate.uri.toString() === this.currentUri?.toString()
     );
-    if (openDocument) {
+    if (openDocument?.languageId === 'markdown') {
       return openDocument;
     }
     try {
-      return await vscode.workspace.openTextDocument(this.currentUri);
+      const document = await vscode.workspace.openTextDocument(this.currentUri);
+      return document.languageId === 'markdown' ? document : undefined;
     } catch {
       return undefined;
     }
+  }
+
+  private captureCurrentUri(activeEditor: vscode.TextEditor | undefined): void {
+    // Markdown preview tabs may expose their source URI through the tab input.
+    // Keep this structural so it also works when VS Code uses a webview input.
+    const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input as { uri?: vscode.Uri } | undefined;
+    if (input?.uri) {
+      this.currentUri = input.uri;
+      return;
+    }
+
+    const activeTabLabel = vscode.window.tabGroups.activeTabGroup.activeTab?.label?.trim();
+    if (activeTabLabel) {
+      const matches = vscode.workspace.textDocuments.filter((document) => {
+        if (document.languageId !== 'markdown') return false;
+        const fileName = document.fileName.split(/[\\/]/).pop() ?? '';
+        const stem = fileName.replace(/\.md$/i, '');
+        return activeTabLabel.includes(fileName) || activeTabLabel.includes(stem);
+      });
+      if (matches.length === 1) {
+        this.currentUri = matches[0].uri;
+        return;
+      }
+    }
+
+    if (activeEditor?.document.languageId === 'markdown') {
+      this.currentUri = activeEditor.document.uri;
+      return;
+    }
+
+    this.currentUri = undefined;
   }
 
   private async navigateToLine(line: number): Promise<void> {

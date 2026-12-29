@@ -22,6 +22,7 @@ export function activate(context: vscode.ExtensionContext): void {
       sourceOutline.scheduleRefresh();
     }),
     vscode.window.onDidChangeActiveTextEditor(() => sourceOutline.scheduleRefresh()),
+    vscode.window.tabGroups.onDidChangeTabs(() => sourceOutline.scheduleRefresh()),
     vscode.workspace.onDidChangeTextDocument((event) => {
       if (event.document.languageId === 'markdown') {
         sourceOutline.scheduleRefresh();

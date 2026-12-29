@@ -43,6 +43,7 @@
         </header>
         <div class="markdown-outline-body"></div>
       </section>
+      ${mode === 'preview' ? '<div class="markdown-outline-resize-handle" data-action="resize" role="separator" aria-label="调整目录宽度" tabindex="0"></div>' : ''}
       <button class="markdown-outline-pill" data-action="toggle-panel" type="button" aria-label="显示目录" title="显示目录">${panelIcon}<span>Outline</span></button>
     `;
 
@@ -51,6 +52,7 @@
     const toggleAllButton = root.querySelector('[data-action="toggle-all"]');
     const togglePanelButtons = root.querySelectorAll('[data-action="toggle-panel"]');
     const pill = root.querySelector('.markdown-outline-pill');
+    const resizeHandle = root.querySelector('[data-action="resize"]');
     const state = {
       headings: [],
       nodes: [],
@@ -165,6 +167,9 @@
       state.hidden = !state.hidden;
       panel.classList.toggle('is-hidden', state.hidden);
       pill.classList.toggle('is-visible', state.hidden);
+      if (resizeHandle) {
+        resizeHandle.classList.toggle('is-hidden', state.hidden);
+      }
       if (!state.hidden) {
         render();
       }
