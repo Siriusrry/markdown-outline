@@ -1,11 +1,11 @@
 (() => {
   'use strict';
 
-  const collapseAllIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 3 3 3-3"/><path d="m7 9 3-3 3 3"/></svg>';
-  const expandAllIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 3 3 3-3"/><path d="m7 15 3-3 3 3"/></svg>';
+  const collapseAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 8.5 10 4l6 4.5"/><path d="M4 11.5 10 16l6-4.5"/></svg>';
+  const expandAllIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4.5 10 9l6-4.5"/><path d="M4 15.5 10 11l6 4.5"/></svg>';
   const chevronIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5"/></svg>';
-  const closeIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 15 15M15 5 5 15"/></svg>';
-  const panelIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>';
+  const closeIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3.5 3.5 16.5 16.5M16.5 3.5 3.5 16.5"/></svg>';
+  const listIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 6h13M8 12h13M8 18h13"/><path d="M3.5 6h.01M3.5 12h.01M3.5 18h.01"/></svg>';
 
   function makeKey(heading, index) {
     return String(heading.id || `${heading.level}:${heading.text}:${heading.line ?? index}`);
@@ -44,7 +44,7 @@
         <div class="markdown-outline-body"></div>
       </section>
       ${mode === 'preview' ? '<div class="markdown-outline-resize-handle" data-action="resize" role="separator" aria-label="调整目录宽度" tabindex="0"></div>' : ''}
-      <button class="markdown-outline-pill" data-action="toggle-panel" type="button" aria-label="显示目录" title="显示目录">${panelIcon}</button>
+      <button class="markdown-outline-pill" data-action="toggle-panel" type="button" aria-label="显示目录" title="显示目录">${listIcon}</button>
     `;
 
     const panel = root.querySelector('.markdown-outline-panel');

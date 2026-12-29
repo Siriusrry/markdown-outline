@@ -201,6 +201,14 @@
   stroke-linejoin: round;
 }
 
+.markdown-outline-icon-button[data-action="toggle-all"] svg {
+  stroke-width: 2;
+}
+
+.markdown-outline-icon-button[data-action="toggle-panel"] svg {
+  stroke-width: 1.9;
+}
+
 .markdown-outline-body {
   overflow: auto;
   max-height: calc(100vh - 108px);
