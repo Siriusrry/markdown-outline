@@ -276,22 +276,20 @@
   display: none;
   pointer-events: auto;
   align-items: center;
-  gap: 6px;
-  padding: 7px 10px;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 5px;
   color: var(--outline-foreground);
   background: var(--outline-background);
   border: 1px solid var(--outline-border);
-  border-radius: 999px;
+  border-radius: 8px;
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.25);
 }
 
 .markdown-outline-pill.is-visible {
   display: inline-flex;
   margin-left: auto;
-}
-
-.markdown-outline-pill span {
-  font-size: 12px;
 }
 
 .markdown-outline-panel.is-hidden {

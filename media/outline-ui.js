@@ -5,7 +5,7 @@
   const expandAllIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m7 9 3 3 3-3"/><path d="m7 15 3-3 3 3"/></svg>';
   const chevronIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="m7 5 5 5-5 5"/></svg>';
   const closeIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><path d="M5 5 15 15M15 5 5 15"/></svg>';
-  const panelIcon = '<svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="4" width="14" height="12" rx="2"/><path d="M6 8h8M6 11h6M6 14h4"/></svg>';
+  const panelIcon = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9h18"/></svg>';
 
   function makeKey(heading, index) {
     return String(heading.id || `${heading.level}:${heading.text}:${heading.line ?? index}`);
@@ -44,7 +44,7 @@
         <div class="markdown-outline-body"></div>
       </section>
       ${mode === 'preview' ? '<div class="markdown-outline-resize-handle" data-action="resize" role="separator" aria-label="调整目录宽度" tabindex="0"></div>' : ''}
-      <button class="markdown-outline-pill" data-action="toggle-panel" type="button" aria-label="显示目录" title="显示目录">${panelIcon}<span>Outline</span></button>
+      <button class="markdown-outline-pill" data-action="toggle-panel" type="button" aria-label="显示目录" title="显示目录">${panelIcon}</button>
     `;
 
     const panel = root.querySelector('.markdown-outline-panel');
