@@ -9,9 +9,9 @@
   // - Triangle     (per-branch fold chevron): Obsidian `right-triangle`
   const ICONS = {
     collapseAll:
-      '<svg class="markdown-outline-svg markdown-outline-svg-fold" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>',
+      '<svg class="markdown-outline-svg markdown-outline-svg-fold markdown-outline-fold-icon-collapse" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 20 5-5 5 5"/><path d="m7 4 5 5 5-5"/></svg>',
     expandAll:
-      '<svg class="markdown-outline-svg markdown-outline-svg-fold" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>',
+      '<svg class="markdown-outline-svg markdown-outline-svg-fold markdown-outline-fold-icon-expand" viewBox="0 0 24 24" aria-hidden="true"><path d="m7 15 5 5 5-5"/><path d="m7 9 5-5 5 5"/></svg>',
     pin:
       '<svg class="markdown-outline-svg markdown-outline-svg-pin" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/></svg>',
     list:
@@ -19,6 +19,8 @@
     triangle:
       '<svg class="markdown-outline-svg markdown-outline-svg-triangle" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 8L12 17L21 8"/></svg>'
   };
+
+  const FOLD_DUAL_ICON = `${ICONS.collapseAll}${ICONS.expandAll}`;
 
   function makeKey(heading, index, seen) {
     if (heading.id) {
@@ -55,6 +57,13 @@
     return { roots, nodeByKey };
   }
 
+  function computeTreeSignature(headings, emptyMessage) {
+    if (!headings.length) {
+      return `EMPTY:${emptyMessage}`;
+    }
+    return headings.map((h, i) => `${h.id || i}\t${h.level}\t${h.text}`).join('\n');
+  }
+
   function escapeSelectorValue(value) {
     if (typeof CSS !== 'undefined' && typeof CSS.escape === 'function') {
       return CSS.escape(value);
@@ -66,7 +75,8 @@
     const mode = options.mode === 'source' ? 'source' : 'preview';
     const isPreview = mode === 'preview';
 
-    root.classList.add('markdown-outline-app', `markdown-outline-${mode}`);
+    // Suppress transitions during initial mount so initial hidden/collapsed state never flashes.
+    root.classList.add('markdown-outline-app', `markdown-outline-${mode}`, 'is-initializing');
     root.innerHTML = `
       <section class="markdown-outline-panel" role="navigation" aria-label="Markdown Outline">
         ${isPreview ? `
@@ -74,7 +84,7 @@
             <span class="markdown-outline-title">Outline</span>
             <span class="markdown-outline-actions">
               <button class="markdown-outline-icon-button" data-action="toggle-pin" type="button" aria-pressed="false" aria-label="固定浮窗" title="固定浮窗（未固定时点击外部自动收起）">${ICONS.pin}</button>
-              <button class="markdown-outline-icon-button" data-action="toggle-all" type="button" aria-label="全部折叠" title="全部折叠">${ICONS.collapseAll}</button>
+              <button class="markdown-outline-icon-button markdown-outline-fold-toggle" data-action="toggle-all" data-state="expanded" type="button" aria-label="全部折叠" title="全部折叠">${FOLD_DUAL_ICON}</button>
               <button class="markdown-outline-icon-button" data-action="toggle-panel" type="button" aria-label="收起目录" title="收起目录">${ICONS.list}</button>
             </span>
           </header>
@@ -102,9 +112,11 @@
       headings: [],
       nodes: [],
       nodeByKey: new Map(),
+      domByKey: new Map(),
       branchKeys: [],
       collapsed: new Set(Array.isArray(options.initialCollapsed) ? options.initialCollapsed : []),
       activeId: undefined,
+      renderedSignature: '',
       emptyMessage: '当前文件没有 Markdown 标题',
       hidden: Boolean(isPreview && options.initialHidden),
       pinned: Boolean(isPreview && options.initialPinned)
@@ -138,17 +150,34 @@
     function updateToggleAllButtons() {
       const allCollapsed = isAllCollapsed();
       const label = allCollapsed ? '全部展开' : '全部折叠';
-      const icon = allCollapsed ? ICONS.expandAll : ICONS.collapseAll;
+      const nextState = allCollapsed ? 'collapsed' : 'expanded';
       root.querySelectorAll('[data-action="toggle-all"]').forEach((btn) => {
-        btn.innerHTML = icon;
         btn.setAttribute('aria-label', label);
         btn.setAttribute('title', label);
-        btn.dataset.state = allCollapsed ? 'collapsed' : 'expanded';
+        btn.dataset.state = nextState;
         btn.disabled = state.branchKeys.length === 0;
       });
       if (isPreview) {
         root.classList.toggle('is-compact-folded', allCollapsed && state.nodes.length <= 2);
       }
+    }
+
+    // Mutate collapse state on existing DOM nodes in-place (zero DOM destruction -> silky CSS accordion & chevron transitions).
+    function syncCollapseDomState() {
+      for (const key of state.branchKeys) {
+        const entry = state.domByKey.get(key);
+        if (!entry) {
+          continue;
+        }
+        const collapsed = state.collapsed.has(key);
+        entry.wrapper.classList.toggle('is-collapsed', collapsed);
+        if (entry.branchButton) {
+          entry.branchButton.setAttribute('aria-expanded', String(!collapsed));
+          entry.branchButton.setAttribute('aria-label', collapsed ? '展开子标题' : '折叠子标题');
+        }
+      }
+      applyActiveHighlight(false);
+      updateToggleAllButtons();
     }
 
     function resolveVisibleActiveKey(targetId) {
@@ -173,7 +202,7 @@
       return visibleKey;
     }
 
-    function scrollRowIntoContainer(row) {
+    function scrollRowIntoContainer(row, smooth = true) {
       if (!row || state.hidden || !body.clientHeight) {
         return;
       }
@@ -186,10 +215,19 @@
       const topDelta = rowRect.top - bodyRect.top;
       const bottomDelta = rowRect.bottom - bodyRect.bottom;
 
+      let targetTop = null;
       if (topDelta < padding) {
-        body.scrollTop = Math.max(0, body.scrollTop + topDelta - padding);
+        targetTop = Math.max(0, body.scrollTop + topDelta - padding);
       } else if (bottomDelta > -padding) {
-        body.scrollTop = body.scrollTop + bottomDelta + padding;
+        targetTop = body.scrollTop + bottomDelta + padding;
+      }
+
+      if (targetTop !== null) {
+        if (smooth && typeof body.scrollTo === 'function') {
+          body.scrollTo({ top: targetTop, behavior: 'smooth' });
+        } else {
+          body.scrollTop = targetTop;
+        }
       }
     }
 
@@ -201,11 +239,12 @@
       if (!visibleKey) {
         return;
       }
-      const activeRow = body.querySelector(`[data-key="${escapeSelectorValue(visibleKey)}"]`);
+      const entry = state.domByKey.get(visibleKey);
+      const activeRow = entry?.row || body.querySelector(`[data-key="${escapeSelectorValue(visibleKey)}"]`);
       if (activeRow) {
         activeRow.classList.add('is-active');
         if (autoScroll) {
-          scrollRowIntoContainer(activeRow);
+          scrollRowIntoContainer(activeRow, true);
         }
       }
     }
@@ -223,12 +262,13 @@
         state.collapsed.add(key);
       }
       notifyCollapsedChange();
-      render();
+      syncCollapseDomState();
     }
 
-    function navigateTo(heading) {
-      if (typeof options.onNavigate === 'function') {
-        options.onNavigate(heading);
+    function navigateTo(nodeKey) {
+      const node = state.nodeByKey.get(nodeKey);
+      if (node && typeof options.onNavigate === 'function') {
+        options.onNavigate(node.heading);
       }
     }
 
@@ -238,14 +278,16 @@
       }
       state.collapsed = isAllCollapsed() ? new Set() : new Set(state.branchKeys);
       notifyCollapsedChange();
-      render();
+      syncCollapseDomState();
     }
 
     function createInlineToggleAllButton() {
       const btn = document.createElement('button');
       btn.type = 'button';
-      btn.className = 'markdown-outline-icon-button markdown-outline-inline-fold';
+      btn.className = 'markdown-outline-icon-button markdown-outline-fold-toggle markdown-outline-inline-fold';
       btn.dataset.action = 'toggle-all';
+      btn.dataset.state = isAllCollapsed() ? 'collapsed' : 'expanded';
+      btn.innerHTML = FOLD_DUAL_ICON;
       btn.addEventListener('click', (event) => {
         event.stopPropagation();
         toggleAll();
@@ -259,6 +301,7 @@
 
       const wrapper = document.createElement('div');
       wrapper.className = 'markdown-outline-node';
+      wrapper.dataset.nodeKey = node.key;
       if (isCollapsed) {
         wrapper.classList.add('is-collapsed');
       }
@@ -268,8 +311,9 @@
       row.dataset.key = node.key;
       row.dataset.level = String(node.heading.level);
 
+      let branchButton;
       if (hasChildren) {
-        const branchButton = document.createElement('button');
+        branchButton = document.createElement('button');
         branchButton.type = 'button';
         branchButton.className = 'markdown-outline-branch-button';
         branchButton.innerHTML = ICONS.triangle;
@@ -293,14 +337,12 @@
       textButton.textContent = node.heading.text || '(无标题)';
       textButton.addEventListener('click', (event) => {
         event.stopPropagation();
-        navigateTo(node.heading);
+        navigateTo(node.key);
       });
       row.appendChild(textButton);
 
-      row.addEventListener('click', () => navigateTo(node.heading));
+      row.addEventListener('click', () => navigateTo(node.key));
 
-      // In Source sidebar mode, omit the redundant "Outline" header and place the Collapse All button
-      // directly on the same horizontal row as the first top-level heading.
       if (!isPreview && isFirstSourceRoot) {
         const topRow = document.createElement('div');
         topRow.className = 'markdown-outline-source-top-row';
@@ -311,20 +353,30 @@
         wrapper.appendChild(row);
       }
 
-      if (hasChildren && !isCollapsed) {
+      // Always mount child subtrees inside a CSS Grid 1fr<->0fr accordion wrapper so collapse/expand
+      // animates smoothly at 60/120fps without destroying or recreating DOM elements.
+      if (hasChildren) {
+        const childrenWrap = document.createElement('div');
+        childrenWrap.className = 'markdown-outline-children-wrap';
+        const childrenInner = document.createElement('div');
+        childrenInner.className = 'markdown-outline-children-inner';
         const children = document.createElement('div');
         children.className = 'markdown-outline-children';
         for (const child of node.children) {
           children.appendChild(renderNode(child, false));
         }
-        wrapper.appendChild(children);
+        childrenInner.appendChild(children);
+        childrenWrap.appendChild(childrenInner);
+        wrapper.appendChild(childrenWrap);
       }
 
+      state.domByKey.set(node.key, { wrapper, row, branchButton });
       return wrapper;
     }
 
     function render() {
       const previousScrollTop = body.scrollTop;
+      state.domByKey.clear();
       body.textContent = '';
 
       if (!state.headings.length) {
@@ -351,6 +403,7 @@
       }
       root.classList.toggle('is-collapsed', state.hidden);
       panel.classList.toggle('is-hidden', state.hidden);
+      panel.setAttribute('aria-hidden', String(state.hidden));
       pill?.classList.toggle('is-visible', state.hidden);
       resizeControls.forEach((control) => control.classList.toggle('is-hidden', state.hidden));
     }
@@ -388,8 +441,7 @@
         options.onHiddenChange(state.hidden);
       }
       if (!state.hidden) {
-        render();
-        applyActiveHighlight(true);
+        applyActiveHighlight(false);
       }
     }
 
@@ -406,16 +458,43 @@
     updatePinButton();
     updateToggleAllButtons();
 
+    // Enable CSS transitions on the next animation frame after initial state is painted.
+    const enableTransitions = () => root.classList.remove('is-initializing');
+    if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+      window.requestAnimationFrame(() => window.requestAnimationFrame(enableTransitions));
+    } else {
+      enableTransitions();
+    }
+
     function setHeadings(headings, collapsedOverride) {
-      state.headings = Array.isArray(headings) ? headings : [];
-      const built = buildTree(state.headings);
+      const nextHeadings = Array.isArray(headings) ? headings : [];
+      const built = buildTree(nextHeadings);
+      const nextBranchKeys = collectBranchKeys(built.roots);
+      const validBranches = new Set(nextBranchKeys);
+      const hasOverride = Array.isArray(collapsedOverride);
+      const sourceSet = hasOverride ? collapsedOverride : state.collapsed;
+      const nextCollapsed = new Set([...sourceSet].filter((key) => validBranches.has(key)));
+      const nextSignature = computeTreeSignature(nextHeadings, state.emptyMessage);
+
+      state.headings = nextHeadings;
       state.nodes = built.roots;
       state.nodeByKey = built.nodeByKey;
-      state.branchKeys = collectBranchKeys(state.nodes);
+      state.branchKeys = nextBranchKeys;
+      state.collapsed = nextCollapsed;
 
-      const validBranches = new Set(state.branchKeys);
-      const sourceSet = Array.isArray(collapsedOverride) ? collapsedOverride : state.collapsed;
-      state.collapsed = new Set([...sourceSet].filter((key) => validBranches.has(key)));
+      // Fast path: if the heading hierarchy/text did not change, keep existing DOM intact (zero flicker!)
+      // and only refresh node references & collapsed state if an override was supplied.
+      if (nextSignature === state.renderedSignature && (state.domByKey.size > 0 || !nextHeadings.length)) {
+        if (hasOverride) {
+          syncCollapseDomState();
+        } else {
+          applyActiveHighlight(false);
+          updateToggleAllButtons();
+        }
+        return;
+      }
+
+      state.renderedSignature = nextSignature;
       render();
     }
 

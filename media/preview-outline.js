@@ -14,7 +14,6 @@
   const MAX_HEIGHT = 960;
   const ACTIVE_OFFSET_PX = 120;
 
-  // Capture own script URL immediately so we can load `nav-signal.css` from the same allowed CSP origin.
   const ownScriptUrl = (() => {
     if (document.currentScript && document.currentScript.src) {
       return document.currentScript.src;
@@ -32,10 +31,14 @@
   let refreshTimer;
   let startTimer;
   let scrollRafId;
-  let manualLockTimer;
-  let manualActiveId;
   let cachedHeadings = [];
   let started = false;
+
+  // Smooth programmatic scroll lock so active highlight never bounces/flickers through intermediate chapters.
+  let manualActiveId;
+  let manualScrollIdleTimer;
+  let manualScrollMaxTimer;
+  let stickyClickedId;
 
   let lastPointerX = -1;
   let lastPointerY = -1;
@@ -290,21 +293,53 @@
       .filter(Boolean);
   }
 
+  function clearManualScrollLock(clearSticky = false) {
+    manualActiveId = undefined;
+    if (clearSticky) {
+      stickyClickedId = undefined;
+    }
+    if (manualScrollIdleTimer) {
+      window.clearTimeout(manualScrollIdleTimer);
+      manualScrollIdleTimer = undefined;
+    }
+    if (manualScrollMaxTimer) {
+      window.clearTimeout(manualScrollMaxTimer);
+      manualScrollMaxTimer = undefined;
+    }
+  }
+
+  function bumpManualScrollIdleTimer() {
+    if (!manualActiveId) {
+      return;
+    }
+    if (manualScrollIdleTimer) {
+      window.clearTimeout(manualScrollIdleTimer);
+    }
+    manualScrollIdleTimer = window.setTimeout(() => {
+      manualScrollIdleTimer = undefined;
+      clearManualScrollLock(false);
+      scheduleUpdateActive();
+    }, 140);
+  }
+
   function scrollToHeadingItem(heading) {
     if (!heading || !heading.element) {
       return;
     }
+    clearManualScrollLock(true);
     manualActiveId = heading.id;
+    stickyClickedId = heading.id;
     app?.setActive(heading.id);
-    if (manualLockTimer) {
-      window.clearTimeout(manualLockTimer);
-    }
+
     heading.element.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    manualLockTimer = window.setTimeout(() => {
-      manualLockTimer = undefined;
-      manualActiveId = undefined;
+
+    // Hold lock until smooth scrolling actually comes to rest (prevents mid-flight active highlight bounce).
+    bumpManualScrollIdleTimer();
+    manualScrollMaxTimer = window.setTimeout(() => {
+      manualScrollMaxTimer = undefined;
+      clearManualScrollLock(false);
       scheduleUpdateActive();
-    }, 450);
+    }, 1600);
   }
 
   function computeActiveId() {
@@ -313,6 +348,18 @@
     }
     if (manualActiveId && cachedHeadings.some((item) => item.id === manualActiveId)) {
       return manualActiveId;
+    }
+
+    // Keep explicitly clicked heading active while it remains visible in viewport until user manually scrolls.
+    if (stickyClickedId) {
+      const sticky = cachedHeadings.find((item) => item.id === stickyClickedId);
+      if (sticky && sticky.element.isConnected) {
+        const rect = sticky.element.getBoundingClientRect();
+        if (rect.top >= -32 && rect.top <= window.innerHeight * 0.85) {
+          return sticky.id;
+        }
+      }
+      stickyClickedId = undefined;
     }
 
     let active = cachedHeadings[0];
@@ -350,6 +397,9 @@
   }
 
   function scheduleUpdateActive() {
+    if (manualActiveId) {
+      bumpManualScrollIdleTimer();
+    }
     if (scrollRafId) {
       return;
     }
@@ -359,8 +409,6 @@
     });
   }
 
-  // Track cursor coordinates & intercept wheel events in capture phase so macOS/Chromium scroll-latching
-  // NEVER scrolls the underlying Markdown when the cursor moves from outside into the floating outline.
   function trackPointerPosition(event) {
     lastPointerX = event.clientX;
     lastPointerY = event.clientY;
@@ -368,6 +416,7 @@
 
   function handleGlobalWheel(event) {
     if (!app || app.isHidden() || !root || !root.isConnected) {
+      clearManualScrollLock(true);
       return;
     }
     const panel = app.getPanelElement();
@@ -392,6 +441,8 @@
     const targetInsidePanel = event.target instanceof Node && panel.contains(event.target);
 
     if (!pointerInsidePanel && !targetInsidePanel) {
+      // User manually scrolled the outer Markdown preview -> release programmatic click lock immediately.
+      clearManualScrollLock(true);
       return;
     }
 
@@ -410,7 +461,6 @@
     }
   }
 
-  // Auto-collapse floating outline when unpinned and user clicks Markdown content outside the floating panel.
   function handleOutsidePointerDown(event) {
     if (!app || app.isHidden() || app.isPinned() || !root) {
       return;
@@ -424,10 +474,13 @@
   function handleDocumentKeyDown(event) {
     if (event.key === 'Escape' && app && !app.isHidden() && !app.isPinned()) {
       app.setHidden(true);
+      return;
+    }
+    if (event.key === 'PageDown' || event.key === 'PageUp' || event.key === 'Home' || event.key === 'End') {
+      clearManualScrollLock(true);
     }
   }
 
-  // Read current preview source URI from VS Code's preview metadata so multi-split previews only match their own file.
   function getPreviewSourceInfo() {
     const meta = document.getElementById('vscode-markdown-preview-data');
     const rawSettings = meta?.getAttribute('data-settings');
@@ -454,7 +507,6 @@
     if (!Number.isFinite(signal.seq) || signal.seq <= lastHandledNavSeq) {
       return;
     }
-    // Ignore stale signals from older clicks (> 8 seconds ago).
     if (Number.isFinite(signal.ts) && Math.abs(Date.now() - signal.ts) > 8000) {
       lastHandledNavSeq = signal.seq;
       return;
@@ -486,7 +538,6 @@
       || cachedHeadings.find((h) => h.text === signal.text);
 
     if (!target && Number.isFinite(signal.line) && cachedHeadings.length) {
-      // Closest heading by data-line.
       let bestDist = Infinity;
       for (const h of cachedHeadings) {
         if (Number.isFinite(h.line)) {
@@ -640,10 +691,15 @@
     document.addEventListener('keydown', handleDocumentKeyDown);
 
     window.addEventListener('scroll', scheduleUpdateActive, { passive: true });
+    window.addEventListener('scrollend', () => {
+      if (manualActiveId) {
+        clearManualScrollLock(false);
+        scheduleUpdateActive();
+      }
+    }, { passive: true });
     window.addEventListener('resize', scheduleUpdateActive, { passive: true });
     window.addEventListener('vscode.markdown.updateContent', scheduleRefresh);
 
-    // Event-driven pickup for in-place chapter jumps clicked in the sidebar Markdown Outline view.
     window.addEventListener('focus', probeNavigationSignal);
     window.addEventListener('blur', startShortNavWatchWindow);
 
