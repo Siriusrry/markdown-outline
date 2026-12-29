@@ -186,8 +186,14 @@
         activeAnimations.delete(childrenEl);
       }
 
+      const prefersReducedMotion =
+        typeof window !== 'undefined'
+        && typeof window.matchMedia === 'function'
+        && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+
       const canAnimate =
         animate
+        && !prefersReducedMotion
         && !state.hidden
         && !root.classList.contains('is-initializing')
         && typeof childrenEl.animate === 'function'
@@ -562,6 +568,84 @@
     headerToggleAll?.addEventListener('click', toggleAll);
     pinButton?.addEventListener('click', togglePin);
     togglePanelButtons.forEach((button) => button.addEventListener('click', togglePanel));
+
+    // Tree keyboard navigation (ArrowUp/Down/Left/Right, Home, End)
+    body.addEventListener('keydown', (event) => {
+      const targetRow = event.target instanceof Element ? event.target.closest('.markdown-outline-row') : null;
+      if (!targetRow) {
+        return;
+      }
+      const currentKey = targetRow.dataset.key;
+      if (!currentKey) {
+        return;
+      }
+
+      const collectVisibleKeys = (nodes, list = []) => {
+        for (const node of nodes) {
+          list.push(node.key);
+          if (node.children.length && !state.collapsed.has(node.key)) {
+            collectVisibleKeys(node.children, list);
+          }
+        }
+        return list;
+      };
+
+      const focusKey = (key) => {
+        const entry = state.domByKey.get(key);
+        const btn = entry?.row?.querySelector('.markdown-outline-text-button');
+        if (btn) {
+          btn.focus();
+          scrollRowIntoContainer(entry.row, true);
+        }
+      };
+
+      if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+        const visible = collectVisibleKeys(state.nodes);
+        if (!visible.length) {
+          return;
+        }
+        event.preventDefault();
+        if (event.key === 'Home') {
+          focusKey(visible[0]);
+          return;
+        }
+        if (event.key === 'End') {
+          focusKey(visible[visible.length - 1]);
+          return;
+        }
+        const idx = visible.indexOf(currentKey);
+        const nextIdx = event.key === 'ArrowDown'
+          ? Math.min(visible.length - 1, idx + 1)
+          : Math.max(0, idx - 1);
+        focusKey(visible[nextIdx]);
+        return;
+      }
+
+      const currentNode = state.nodeByKey.get(currentKey);
+      if (!currentNode) {
+        return;
+      }
+
+      if (event.key === 'ArrowLeft') {
+        if (currentNode.children.length && !state.collapsed.has(currentKey)) {
+          event.preventDefault();
+          toggleBranch(currentKey);
+        } else if (currentNode.parentKey) {
+          event.preventDefault();
+          focusKey(currentNode.parentKey);
+        }
+        return;
+      }
+
+      if (event.key === 'ArrowRight' && currentNode.children.length) {
+        event.preventDefault();
+        if (state.collapsed.has(currentKey)) {
+          toggleBranch(currentKey);
+        } else {
+          focusKey(currentNode.children[0].key);
+        }
+      }
+    });
 
     applyHiddenState();
     updatePinButton();

@@ -35,6 +35,17 @@ export function activate(context: vscode.ExtensionContext): void {
         sourceOutline.scheduleRefresh();
       }
     }),
+    vscode.workspace.onDidCloseTextDocument((document) => {
+      sourceOutline.evictDocumentCache(document.uri);
+    }),
+    vscode.workspace.onDidDeleteFiles((event) => {
+      event.files.forEach((uri) => sourceOutline.evictDocumentCache(uri));
+      sourceOutline.scheduleRefresh();
+    }),
+    vscode.workspace.onDidRenameFiles((event) => {
+      event.files.forEach((entry) => sourceOutline.evictDocumentCache(entry.oldUri));
+      sourceOutline.scheduleRefresh();
+    }),
     vscode.window.onDidChangeTextEditorSelection((event) => {
       sourceOutline.handleEditorSelection(event.textEditor);
     }),

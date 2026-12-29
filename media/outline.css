@@ -600,3 +600,11 @@ body:has(> .markdown-outline-source) {
     right: 10px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  .markdown-outline-host *,
+  .markdown-outline-host *::before,
+  .markdown-outline-host *::after {
+    transition-duration: 0.01ms !important;
+  }
+}

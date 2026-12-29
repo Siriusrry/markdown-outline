@@ -46,8 +46,7 @@
   let lastPointerY = -1;
   let lastHandledNavSeq = 0;
   let navProbeCounter = 0;
-  let navPollTimer;
-  let navPollStopAt = 0;
+  let navBlurTimer;
   let navProbing = false;
 
   function readStoredNumber(key, min, max) {
@@ -574,7 +573,8 @@
 
     link.addEventListener('load', () => {
       try {
-        const raw = window.getComputedStyle(document.documentElement).getPropertyValue('--markdown-outline-nav').trim();
+        const targetEl = root || document.documentElement;
+        const raw = window.getComputedStyle(targetEl).getPropertyValue('--markdown-outline-nav').trim();
         if (raw && raw !== '""' && raw !== "''") {
           const unquoted = JSON.parse(raw);
           const signal = typeof unquoted === 'string' ? JSON.parse(unquoted) : unquoted;
@@ -591,24 +591,17 @@
     (document.head || document.documentElement).appendChild(link);
   }
 
-  function startShortNavWatchWindow() {
+  function scheduleSingleBlurNavProbe() {
     if (!navSignalBaseUrl) {
       return;
     }
-    navPollStopAt = Date.now() + 10000;
-    window.setTimeout(probeNavigationSignal, 35);
-    window.setTimeout(probeNavigationSignal, 130);
-    if (navPollTimer) {
-      return;
+    if (navBlurTimer) {
+      window.clearTimeout(navBlurTimer);
     }
-    navPollTimer = window.setInterval(() => {
-      if (Date.now() > navPollStopAt || document.visibilityState === 'hidden') {
-        window.clearInterval(navPollTimer);
-        navPollTimer = undefined;
-        return;
-      }
+    navBlurTimer = window.setTimeout(() => {
+      navBlurTimer = undefined;
       probeNavigationSignal();
-    }, 220);
+    }, 120);
   }
 
   // Check if VS Code's `index.js` has injected `<div class="markdown-body">` yet.
@@ -774,7 +767,7 @@
     window.addEventListener('vscode.markdown.updateContent', scheduleRefresh);
 
     window.addEventListener('focus', probeNavigationSignal);
-    window.addEventListener('blur', startShortNavWatchWindow);
+    window.addEventListener('blur', scheduleSingleBlurNavProbe);
 
     observer = new MutationObserver((records) => {
       if (mutationAffectsHeadings(records)) {

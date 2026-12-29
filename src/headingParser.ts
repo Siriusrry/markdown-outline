@@ -18,21 +18,29 @@ const HTML_ENTITIES: Record<string, string> = {
 };
 
 export function stripInlineMarkdown(value: string): string {
-  const codeSpans: string[] = [];
+  const protectedSpans: string[] = [];
+  const stash = (text: string): string => {
+    const index = protectedSpans.push(text) - 1;
+    return `\u0000SPAN${index}\u0000`;
+  };
 
-  // 1. Protect inline code spans first so characters like `_`, `*`, `<T>` inside backticks stay intact.
+  // 1. Protect inline code spans first so characters like `_`, `*`, `<T>`, `$` inside backticks stay intact.
   let result = value.replace(/(`+)([\s\S]*?)\1/g, (_match, _ticks: string, code: string) => {
     const trimmed = code.length >= 2 && code.startsWith(' ') && code.endsWith(' ') && code.trim().length > 0
       ? code.slice(1, -1)
       : code;
-    const index = codeSpans.push(trimmed) - 1;
-    return `\u0000CODE${index}\u0000`;
+    return stash(trimmed);
   });
 
   // 2. Strip inline HTML comments.
   result = result.replace(/<!--[\s\S]*?-->/g, '');
 
-  // 3. Convert Obsidian embeds/wikilinks: ![[target|alias]] or [[target#heading|alias]].
+  // 3. Protect inline LaTeX math `$...$` (requiring non-space boundaries so `$10 and $20` currency is unaffected).
+  result = result.replace(/(?<!\\)\$(?!\s)(?:([^$\n]*?[^\s$\\])|([^\s$\\]))\$/g, (_m, multi?: string, single?: string) =>
+    stash((multi ?? single ?? '').trim())
+  );
+
+  // 4. Convert Obsidian embeds/wikilinks: ![[target|alias]] or [[target#heading|alias]].
   result = result.replace(/!?\[\[([^\]|#]+)(?:#([^\]|]+))?(?:\|([^\]]+))?\]\]/g, (_m, target: string, section?: string, alias?: string) => {
     if (alias && alias.trim()) {
       return alias.trim();
@@ -40,17 +48,17 @@ export function stripInlineMarkdown(value: string): string {
     return section ? `${target.trim()}#${section.trim()}` : target.trim();
   });
 
-  // 4. Convert standard Markdown images and links (supporting one level of balanced parentheses in URLs).
+  // 5. Convert standard Markdown images and links (supporting one level of balanced parentheses in URLs).
   result = result
     .replace(/!\[([^\]]*)\]\((?:[^()\\]|\\.|\([^()]*\))*\)/g, '$1')
     .replace(/\[([^\]]+)\]\((?:[^()\\]|\\.|\([^()]*\))*\)/g, '$1')
     .replace(/\[([^\]]+)\]\[[^\]]*\]/g, '$1')
     .replace(/<(https?:\/\/[^>\s]+)>/gi, '$1');
 
-  // 5. Strip real HTML tags while preserving `<` / `>` in comparisons like `a < b && c > d`.
+  // 6. Strip real HTML tags while preserving `<` / `>` in comparisons like `a < b && c > d`.
   result = result.replace(/<\/?[A-Za-z][A-Za-z0-9-]*(?:\s+[^<>]*?)?\/?>/g, '');
 
-  // 6. Strip paired emphasis, strikethrough, and highlight markers without mangling snake_case or math.
+  // 7. Strip paired emphasis, strikethrough, and highlight markers without mangling snake_case or math.
   for (let pass = 0; pass < 2; pass += 1) {
     result = result
       .replace(/\*\*([^*]+)\*\*/g, '$1')
@@ -61,13 +69,13 @@ export function stripInlineMarkdown(value: string): string {
       .replace(/(^|[^\p{L}\p{N}_])_([^\s_](?:[^_]*[^\s_])?)_(?=$|[^\p{L}\p{N}_])/gu, '$1$2');
   }
 
-  // 7. Unescape Markdown backslash escapes and common HTML entities.
+  // 8. Unescape Markdown backslash escapes (including `\$`) and common HTML entities.
   result = result
-    .replace(/\\([\\`*_[\]{}()#+\-.!|~<>])/g, '$1')
+    .replace(/\\([\\`*_[\]{}()#+\-.!|~<>$])/g, '$1')
     .replace(/&(?:amp|lt|gt|quot|#39|apos|nbsp);/gi, (entity) => HTML_ENTITIES[entity.toLowerCase()] ?? entity);
 
-  // 8. Restore protected inline code spans.
-  result = result.replace(/\u0000CODE(\d+)\u0000/g, (_match, rawIndex: string) => codeSpans[Number(rawIndex)] ?? '');
+  // 9. Restore protected inline code and math spans.
+  result = result.replace(/\u0000SPAN(\d+)\u0000/g, (_match, rawIndex: string) => protectedSpans[Number(rawIndex)] ?? '');
 
   return result.replace(/\s+/g, ' ').trim();
 }

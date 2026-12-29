@@ -102,7 +102,26 @@ const { ICONS, buildTree } = require('../media/outline-ui.js');
   );
 }
 
-// 5. Stable occurrence-qualified heading IDs across document edits
+// 5. Inline LaTeX math `$...$` protection vs currency preservation
+{
+  const source = [
+    '# Complexity $O(N_i * M_j)$ and $1*1$ Conv',
+    '## Subscripts $(a)_{i}$ and $(b)_{j}$ plus $x$',
+    '### Cost is $10 and $20 or \\$100'
+  ].join('\n');
+
+  const headings = parseMarkdownHeadings(source);
+  assert.deepEqual(
+    headings.map((h) => [h.level, h.text]),
+    [
+      [1, 'Complexity O(N_i * M_j) and 1*1 Conv'],
+      [2, 'Subscripts (a)_{i} and (b)_{j} plus x'],
+      [3, 'Cost is $10 and $20 or $100']
+    ]
+  );
+}
+
+// 6. Stable occurrence-qualified heading IDs across document edits
 {
   const before = parseMarkdownHeadings('# Intro\n## Method\n## Results\n## Method');
   const after = parseMarkdownHeadings('# Preface\n# Intro\n## Method\n## Results\n## Method');

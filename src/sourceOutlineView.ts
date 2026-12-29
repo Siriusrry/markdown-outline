@@ -50,7 +50,7 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
   private pendingRefresh = false;
   private currentUri: vscode.Uri | undefined;
   private currentHeadings: MarkdownHeading[] = [];
-  private cachedDocKey: string | undefined;
+  private readonly headingCache = new Map<string, { version: number; headings: MarkdownHeading[] }>();
   private lastPostedDocKey: string | undefined;
   private lastPostedActiveId: string | undefined;
   private lastPostedEmptyMessage: string | undefined;
@@ -125,7 +125,11 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
       this.disposables.pop()?.dispose();
     }
     if (this.navSignalUri.scheme === 'file') {
-      void fs.writeFile(this.navSignalUri.fsPath, ':root { --markdown-outline-nav: ""; }\n', 'utf8').catch(() => {});
+      void fs.writeFile(
+        this.navSignalUri.fsPath,
+        '#markdown-outline-floating-root { --markdown-outline-nav: ""; }\n',
+        'utf8'
+      ).catch(() => {});
     }
   }
 
@@ -165,7 +169,6 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
 
     if (!document) {
       this.currentHeadings = [];
-      this.cachedDocKey = undefined;
       this.lastPostedDocKey = undefined;
       this.lastPostedActiveId = undefined;
       const emptyMessage = '打开 Markdown 文件后显示目录';
@@ -177,10 +180,24 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     }
 
     this.lastPostedEmptyMessage = undefined;
-    const docKey = `${document.uri.toString()}@${document.version}`;
-    if (this.cachedDocKey !== docKey) {
+    const uriKey = document.uri.toString();
+    const docKey = `${uriKey}@${document.version}`;
+    const cached = this.headingCache.get(uriKey);
+    if (cached && cached.version === document.version) {
+      this.currentHeadings = cached.headings;
+      // Refresh LRU order.
+      this.headingCache.delete(uriKey);
+      this.headingCache.set(uriKey, cached);
+    } else {
       this.currentHeadings = parseMarkdownHeadings(document.getText());
-      this.cachedDocKey = docKey;
+      this.headingCache.delete(uriKey);
+      this.headingCache.set(uriKey, { version: document.version, headings: this.currentHeadings });
+      if (this.headingCache.size > 16) {
+        const oldestKey = this.headingCache.keys().next().value;
+        if (oldestKey !== undefined) {
+          this.headingCache.delete(oldestKey);
+        }
+      }
     }
 
     if (this.lastPostedDocKey !== docKey) {
@@ -197,6 +214,14 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
     const matchingEditor = this.findEditorForUri(document.uri);
     if (matchingEditor) {
       this.updateActiveHeading(matchingEditor.selection.active.line);
+    }
+  }
+
+  public evictDocumentCache(uri: vscode.Uri): void {
+    this.headingCache.delete(uri.toString());
+    const baseName = getBaseName(uri.path);
+    if (baseName) {
+      this.previewFileCache.delete(baseName);
     }
   }
 
@@ -486,7 +511,7 @@ export class SourceOutlineView implements vscode.WebviewViewProvider, vscode.Dis
       occurrence: message.occurrence ?? 1,
       ts: Date.now()
     });
-    const css = `:root { --markdown-outline-nav: ${JSON.stringify(payload)}; }\n`;
+    const css = `#markdown-outline-floating-root { --markdown-outline-nav: ${JSON.stringify(payload)}; }\n`;
     try {
       await fs.writeFile(this.navSignalUri.fsPath, css, 'utf8');
       return true;

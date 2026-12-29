@@ -2,6 +2,7 @@ src/
 test/
 tsconfig.json
 package-lock.json
+media/icon.svg
 .vscode/
 .github/
 *.map
